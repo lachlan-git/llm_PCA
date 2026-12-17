@@ -1,5 +1,6 @@
 const PALETTE = ["#2e7257", "#c6794f", "#537a9c", "#9672a7", "#c19a42", "#4e9690", "#bd6471", "#66737d", "#839b4e", "#9c7355"];
 const MAJOR_LABS = new Set(["openai", "anthropic", "google", "googledeepmind", "xai", "meta", "alibaba", "deepseek", "mistral", "amazon", "zai", "zhipu", "moonshot", "minimax", "xiaomi", "tencent", "cohere", "microsoft", "bytedance", "baidu", "nvidia", "perplexity"]);
+const MIN_MEASURED_BENCHMARKS = 3;
 const state = { data: null, mode: "performance", focus: true, view: "2d", axisIndices: [0, 1, 2], rotationX: -0.34, rotationY: 0.62, drag: null, selected: null, analysis: null, labelCount: 6, labelCountCustomized: false, labelIds: new Set() };
 let calloutMeasureContext = null;
 const $ = (selector) => document.querySelector(selector);
@@ -68,10 +69,10 @@ function bindControls() {
 function render() {
   const { models: allModels, benchmarks, generatedAt } = state.data;
   const benchmarkCount = benchmarks.length;
-  const models = allModels.filter((model) => benchmarks.reduce((count, benchmark) => count + (Number.isFinite(model.scores?.[benchmark.key]) ? 1 : 0), 0) >= 2);
-  state.excludedSingleBenchmark = allModels.length - models.length;
+  const models = allModels.filter((model) => benchmarks.reduce((count, benchmark) => count + (Number.isFinite(model.scores?.[benchmark.key]) ? 1 : 0), 0) >= MIN_MEASURED_BENCHMARKS);
+  state.excludedInsufficientBenchmarks = allModels.length - models.length;
   state.visibleModels = models;
-  if (models.length < 3) throw new Error("Not enough models have multiple measured benchmarks for PCA.");
+  if (models.length < 3) throw new Error(`Not enough models have at least ${MIN_MEASURED_BENCHMARKS} measured benchmarks for PCA.`);
   const mode = state.mode;
   const fields = benchmarks.map((benchmark) => benchmark.key);
   const includeCost = mode === "value";
@@ -96,8 +97,8 @@ function render() {
   $("#mode-caption").textContent = includeCost ? "PERFORMANCE + COST" : "PERFORMANCE ONLY";
   $("#chart-title").textContent = includeCost ? "Performance meets price efficiency" : "The strongest models rise to the right";
   $("#axis-note").textContent = includeCost
-    ? `Single-benchmark models omitted (${state.excludedSingleBenchmark}); missing prices are estimated for the map.`
-    : `Single-benchmark models omitted (${state.excludedSingleBenchmark}) before PCA; spotlight shows requested model families and leaders.`;
+    ? `Models with fewer than ${MIN_MEASURED_BENCHMARKS} measured benchmarks omitted (${state.excludedInsufficientBenchmarks}); missing prices are estimated for the map.`
+    : `Models with fewer than ${MIN_MEASURED_BENCHMARKS} measured benchmarks omitted (${state.excludedInsufficientBenchmarks}) before PCA; spotlight shows requested model families and leaders.`;
   const estimates = analysis.estimated.reduce((count, row) => count + row.slice(0, fields.length).filter(Boolean).length, 0);
   $("#loading-note").hidden = estimates === 0;
   if (estimates) $("#loading-note").textContent = `${estimates} benchmark value${estimates === 1 ? "" : "s"} estimated via low-rank projection (≈).`;
