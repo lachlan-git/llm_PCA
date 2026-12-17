@@ -457,7 +457,7 @@ function calloutMarkup(items, bounds) {
       let overlapArea = 0;
       for (const other of placed) overlapArea += rectOverlap(candidate, other);
       const pointHits = blockers.reduce((count, point) => count + (point.id !== item.point.id && point.x >= x - 3 && point.x <= x + box.width + 3 && point.y >= y - 3 && point.y <= y + box.height + 3 ? 1 : 0), 0);
-      const score = overlapArea * 100 + pointHits * 1200 + clampedDistance * 2 + offset * 0.35;
+      const score = overlapArea * 5000 + pointHits * 1200 + clampedDistance * 2 + offset * 0.35;
       if (!best || score < best.score) best = { ...candidate, score };
     }
     placed.push(best);
@@ -474,8 +474,9 @@ function calloutMarkup(items, bounds) {
 }
 
 function rectOverlap(a, b) {
-  const width = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
-  const height = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+  const gutter = 3;
+  const width = Math.max(0, Math.min(a.x + a.width + gutter, b.x + b.width + gutter) - Math.max(a.x - gutter, b.x - gutter));
+  const height = Math.max(0, Math.min(a.y + a.height + gutter, b.y + b.height + gutter) - Math.max(a.y - gutter, b.y - gutter));
   return width * height;
 }
 
