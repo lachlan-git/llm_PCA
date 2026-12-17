@@ -5,11 +5,14 @@
 .driver-card .card-heading{align-items:flex-end;margin-bottom:14px}
 .driver-card .card-heading h2{margin-top:7px}
 .driver-table-wrap{overflow-x:auto}
-.driver-table{width:100%;min-width:680px;border-collapse:collapse;text-align:left}
+.driver-table{width:100%;min-width:1000px;border-collapse:collapse;text-align:left}
 .driver-table th,.driver-table td{padding:8px 9px;border-bottom:1px solid #edf0ed;font-size:10px}
 .driver-table thead th{font:9px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:#9aa49c}
 .driver-table tbody th{width:92px;font:500 10px var(--mono);color:#35473b;white-space:nowrap}
 .driver-table tbody td:nth-child(2){font:10px var(--mono);color:#758078;width:82px}
+.interpretation-cell{min-width:255px;max-width:330px;white-space:normal}
+.interpretation-cell strong{display:block;color:#34473b;font:600 10px var(--sans);line-height:1.35}
+.interpretation-cell small,.driver-table tbody td:nth-child(2) small{display:block;margin-top:3px;color:#89948d;font:9px/1.45 var(--sans)}
 .driver-table tbody tr:last-child th,.driver-table tbody tr:last-child td{border-bottom:0}
 .driver-table tbody tr.plotted-component{background:#f7faf7}
 .driver-chip{display:inline-flex;align-items:center;gap:6px;max-width:180px;padding:5px 7px;border-radius:5px;background:#f2f5f2;color:#647168;white-space:nowrap}
@@ -49,7 +52,7 @@
   .chart-hint{flex-wrap:wrap}
   .driver-card{padding:17px 14px 12px}
   .driver-card .card-heading{align-items:flex-start}
-  .driver-table{min-width:650px}
+  .driver-table{min-width:920px}
   .legend-key{font-size:7px}
   .select-hint{font-size:8px}
 }

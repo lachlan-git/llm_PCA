@@ -86,19 +86,19 @@ function render() {
   $("#updated-label").textContent = `UPDATED ${current.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }).toUpperCase()}`;
   $("#model-count").textContent = `${models.length} models`;
   $("#benchmark-count").textContent = `${benchmarks.length} series${includeCost ? " + cost" : ""}`;
-  $("#focus-count").textContent = state.focus ? `${state.highlightIds.size} spotlight` : "all colored";
+  $("#focus-count").textContent = state.focus ? `${state.highlightIds.size} selected` : "all colored";
   $("#mode-caption").textContent = includeCost ? "PERFORMANCE + COST" : "PERFORMANCE ONLY";
   $("#chart-title").textContent = includeCost ? "Performance meets price efficiency" : "The strongest models rise to the right";
   $("#axis-note").textContent = includeCost
     ? `Single-benchmark models omitted (${state.excludedSingleBenchmark}); missing prices are estimated for the map.`
-    : `Single-benchmark models omitted (${state.excludedSingleBenchmark}) before PCA; spotlight shows recent major labs and leaders.`;
+    : `Single-benchmark models omitted (${state.excludedSingleBenchmark}) before PCA; spotlight shows requested model families and leaders.`;
   const estimates = analysis.estimated.reduce((count, row) => count + row.slice(0, fields.length).filter(Boolean).length, 0);
   $("#loading-note").hidden = estimates === 0;
   if (estimates) $("#loading-note").textContent = `${estimates} benchmark value${estimates === 1 ? "" : "s"} estimated via low-rank projection (≈).`;
   $("#read-title").textContent = includeCost ? "Cheap and capable is its own kind of signal." : "A useful map, not a final answer.";
   $("#read-copy").textContent = includeCost
     ? "The second view adds log price per million tokens to the performance matrix. Inspect the axis loadings and actual provider prices: a component is a pattern, not a promise of value."
-    : "The spotlight colors the newest models from major labs plus a few performance leaders. The rest stay faint for context. Choose any component through PC10; models with only one measured benchmark are excluded from the fit.";
+    : "The spotlight selects DeepSeek, OpenAI’s four model classes, Anthropic’s Sonnet/Opus/Fable, key Google families, and three strong alternatives. The rest stay faint for context.";
   drawChart(points, labels, analysis);
   renderDriverTable(analysis, labels);
   renderFamilies(points);
@@ -121,7 +121,7 @@ function configureAxes(componentCount) {
 function drawCurrentChart() {
   if (state.points && state.analysis) {
     drawChart(state.points, state.analysis.labels, state.analysis);
-    $("#focus-count").textContent = state.focus ? `${state.highlightIds.size} spotlight` : "all colored";
+    $("#focus-count").textContent = state.focus ? `${state.highlightIds.size} selected` : "all colored";
   }
 }
 
@@ -129,13 +129,79 @@ function renderDriverTable(analysis, labels) {
   if (!analysis) return;
   $("#driver-mode").textContent = state.mode === "value" ? "PERFORMANCE + COST LOADINGS" : "PERFORMANCE LOADINGS";
   const plottedDimensions = state.view === "3d" ? state.axisIndices : state.axisIndices.slice(0, 2);
-  $("#pc-driver-rows").innerHTML = analysis.variance.map((variance, dimension) => {
+  let cumulative = 0;
+  const rows = [];
+  for (let dimension = 0; dimension < analysis.variance.length; dimension++) {
+    const variance = analysis.variance[dimension];
+    cumulative += variance;
     const drivers = labels.map((label, index) => ({ label, loading: analysis.loadings[index][dimension] }))
       .sort((a, b) => Math.abs(b.loading) - Math.abs(a.loading)).slice(0, 3);
     const isPlotted = plottedDimensions.includes(dimension);
     const cells = drivers.map(({ label, loading }) => `<td><span class="driver-chip ${loading >= 0 ? "positive" : "negative"}"><b>${loading >= 0 ? "+" : "−"}${Math.abs(loading).toFixed(2)}</b>${esc(label)}</span></td>`).join("");
-    return `<tr class="${isPlotted ? "plotted-component" : ""}"><th scope="row">PC${dimension + 1}${isPlotted ? " <span class=\"plotted-mark\">IN VIEW</span>" : ""}</th><td>${(variance * 100).toFixed(1)}%</td>${cells}</tr>`;
-  }).join("");
+    const interpretation = interpretComponent(analysis, labels, dimension);
+    rows.push(`<tr class="${isPlotted ? "plotted-component" : ""}"><th scope="row">PC${dimension + 1}${isPlotted ? " <span class=\"plotted-mark\">IN VIEW</span>" : ""}</th><td>${(variance * 100).toFixed(1)}%<small>${(cumulative * 100).toFixed(1)}% cumulative</small></td><td class="interpretation-cell"><strong>${esc(interpretation.title)}</strong><small>${esc(interpretation.detail)}</small></td>${cells}</tr>`);
+    if (cumulative >= 0.95) break;
+  }
+  $("#pc-driver-rows").innerHTML = rows.join("");
+  $("#driver-note").textContent = `Showing ${rows.length} components through ${(cumulative * 100).toFixed(1)}% cumulative variance. Later PCs remain selectable but are omitted here. Themes describe benchmark-score patterns; this data cannot establish model size or RL training. PC2+ signs can flip without changing the PCA.`;
+}
+
+function interpretComponent(analysis, labels, dimension) {
+  const features = labels.map((label, index) => ({ label, loading: analysis.loadings[index][dimension], theme: featureTheme(label) }));
+  const ranked = [...features].sort((a, b) => Math.abs(b.loading) - Math.abs(a.loading));
+  const totalEnergy = features.reduce((sum, feature) => sum + feature.loading ** 2, 0) || 1;
+  const positiveEnergy = features.filter((feature) => feature.loading > 0).reduce((sum, feature) => sum + feature.loading ** 2, 0);
+  const negativeEnergy = features.filter((feature) => feature.loading < 0).reduce((sum, feature) => sum + feature.loading ** 2, 0);
+  const signCoherence = Math.max(positiveEnergy, negativeEnergy) / totalEnergy;
+  const topThemes = new Set(ranked.slice(0, 6).map((feature) => feature.theme));
+
+  if (dimension === 0 && signCoherence > 0.85 && topThemes.size >= 4) {
+    return { title: "General capability", detail: "Strong across text, coding, vision, search and document evaluations." };
+  }
+
+  if (ranked[0].loading ** 2 / totalEnergy > 0.72) {
+    const variance = (analysis.variance[dimension] * 100).toFixed(1);
+    return { title: `${ranked[0].theme} residual`, detail: `Mostly ${ranked[0].label}; only ${variance}% of variance, so treat as a narrow signal.` };
+  }
+
+  const sideThemes = (sign) => {
+    const groups = new Map();
+    for (const feature of features) {
+      if (Math.sign(feature.loading) !== sign) continue;
+      groups.set(feature.theme, (groups.get(feature.theme) || 0) + feature.loading ** 2);
+    }
+    const rankedGroups = [...groups].sort((a, b) => b[1] - a[1]);
+    if (rankedGroups[1] && rankedGroups[1][1] >= rankedGroups[0][1] * 0.55) rankedGroups.length = 2;
+    else rankedGroups.length = Math.min(1, rankedGroups.length);
+    return rankedGroups.map(([theme]) => theme);
+  };
+  const positive = sideThemes(1), negative = sideThemes(-1);
+  const positiveSummary = positive.slice(0, 2).join(" / ");
+  const negativeSummary = negative.slice(0, 2).join(" / ");
+  const title = positiveSummary && negativeSummary && positiveSummary !== negativeSummary
+    ? `${positiveSummary} ↔ ${negativeSummary}`
+    : `${ranked[0].theme} variation`;
+  const positiveDrivers = features.filter((feature) => feature.loading > 0).sort((a, b) => b.loading - a.loading).slice(0, 2).map((feature) => feature.label);
+  const negativeDrivers = features.filter((feature) => feature.loading < 0).sort((a, b) => a.loading - b.loading).slice(0, 2).map((feature) => feature.label);
+  const lowVariance = analysis.variance[dimension] < 0.02 ? " Low-variance residual; interpret cautiously." : "";
+  return { title, detail: `Contrasts ${positiveDrivers.join(" / ")} with ${negativeDrivers.join(" / ")}.${lowVariance}` };
+}
+
+function featureTheme(label) {
+  const value = label.toLowerCase();
+  if (value.includes("price")) return "Price efficiency";
+  if (value.includes("tool hallucination")) return "Tool accuracy";
+  if (value.includes("bash reliability") || value.includes("tool efficiency")) return "Agent execution";
+  if (value.includes("task outcome")) return "Agent task outcomes";
+  if (value.includes("steerability") || value.includes("praise / complaint")) return "Agent interaction";
+  if (value.includes("agent")) return "Agent capability";
+  if (value.includes("vision")) return "Vision";
+  if (value.includes("coding") || value.includes("code arena")) return "Coding";
+  if (value.includes("search")) return "Search";
+  if (value.includes("document")) return "Documents";
+  if (value.includes("factuality")) return "Factuality";
+  if (value.includes("text")) return "Text preference";
+  return label;
 }
 
 function finite(value) { return Number.isFinite(value) ? value : null; }
@@ -153,31 +219,32 @@ function orientFirstComponent(points, performance, analysis) {
 }
 
 function chooseSpotlight(points) {
-  const winners = new Map();
+  const picked = new Set();
+  const choose = (provider, pattern) => {
+    const matches = points.filter((point) => cleanProvider(point.provider) === provider && pattern.test(point.name));
+    matches.sort((a, b) => (b.created || 0) - (a.created || 0) || Object.keys(b.scores || {}).length - Object.keys(a.scores || {}).length || b.coordinates[0] - a.coordinates[0]);
+    if (matches[0]) picked.add(matches[0].id);
+  };
+
+  // One representative from each requested OpenAI model class.
+  for (const family of ["Luna", "Terra", "Sol", "Astra"]) choose("openai", new RegExp(`\\b${family}\\b`, "i"));
+  // Latest measured Sonnet, Opus, and Fable representatives.
+  for (const family of ["Sonnet", "Opus", "Fable"]) choose("anthropic", new RegExp(`\\b${family}\\b`, "i"));
+  // DeepSeek's current distinct model lines.
+  for (const pattern of [/deepseek.*v4\.1.*flash/i, /deepseek.*v4.*pro/i, /deepseek.*v4.*flash/i, /deepseek.*v3\.2/i]) choose("deepseek", pattern);
+  // Current Google families: the four Gemini 4 variants, Flash, Pro, and Gemma.
+  for (const pattern of [/^Gemini 4 Neon/i, /^Gemini 4 Hydrogen/i, /^Gemini 4 Carbon/i, /^Gemini 4 Argon/i, /^Gemini .*Flash/i, /^Gemini .*Pro/i, /^Gemma/i]) choose("google", pattern);
+
+  // Add three strong models from other labs so the map has useful reference points.
+  const excludedProviders = new Set(["openai", "anthropic", "deepseek", "google"]);
+  const bestByProvider = new Map();
   for (const point of points) {
     const provider = cleanProvider(point.provider);
-    if (!MAJOR_LABS.has(provider)) continue;
-    const current = winners.get(provider);
-    const measured = Object.keys(point.scores || {}).length;
-    const currentMeasured = current ? Object.keys(current.scores || {}).length : -1;
-    if (!current || (point.created || 0) > (current.created || 0) ||
-      ((point.created || 0) === (current.created || 0) && measured > currentMeasured) ||
-      ((point.created || 0) === (current.created || 0) && measured === currentMeasured && point.coordinates[0] > current.coordinates[0])) {
-      winners.set(provider, point);
-    }
+    if (excludedProviders.has(provider)) continue;
+    const current = bestByProvider.get(provider);
+    if (!current || point.coordinates[0] > current.coordinates[0]) bestByProvider.set(provider, point);
   }
-  const byDate = [...winners.values()].filter((point) => Number.isFinite(point.created)).sort((a, b) => b.created - a.created);
-  const picked = new Set(byDate.slice(0, 8).map((point) => point.id));
-  const pickedProviders = new Set([...winners].filter(([, point]) => picked.has(point.id)).map(([provider]) => provider));
-  for (const [provider, point] of [...winners].sort((a, b) => b[1].coordinates[0] - a[1].coordinates[0])) {
-    if (picked.size >= 10) break;
-    if (!pickedProviders.has(provider)) { picked.add(point.id); pickedProviders.add(provider); }
-  }
-  for (const point of [...points].sort((a, b) => b.coordinates[0] - a.coordinates[0])) {
-    if (picked.size >= 8) break;
-    const provider = cleanProvider(point.provider);
-    if (!pickedProviders.has(provider)) { picked.add(point.id); pickedProviders.add(provider); }
-  }
+  [...bestByProvider.values()].sort((a, b) => b.coordinates[0] - a.coordinates[0]).slice(0, 3).forEach((point) => picked.add(point.id));
   return picked;
 }
 function cleanProvider(value) { return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
