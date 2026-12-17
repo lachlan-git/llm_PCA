@@ -149,12 +149,11 @@ function renderDriverTable(analysis, labels) {
     const positiveDirection = interpretation.positive.length ? interpretation.positive.join(" / ") : "no positive-loading features";
     const negativeDirection = interpretation.negative.length ? interpretation.negative.join(" / ") : "no negative-loading features";
     const caution = interpretation.caution ? `<small class="direction-caution">${esc(interpretation.caution)}</small>` : "";
-    rows.push(`<tr class="${isPlotted ? "plotted-component" : ""}"><th scope="row">PC${dimension + 1}${isPlotted ? " <span class=\"plotted-mark\">IN VIEW</span>" : ""}</th><td>${(variance * 100).toFixed(1)}%<small>${(cumulative * 100).toFixed(1)}% cumulative</small></td><td class="interpretation-cell"><strong>${esc(interpretation.title)}</strong><small><b class="direction-plus">+ Positive PC score:</b> ${esc(positiveDirection)}<br /><b class="direction-minus">− Negative PC score:</b> ${esc(negativeDirection)}</small>${caution}</td>${cells}</tr>`);
-    if (cumulative >= 0.95) break;
+    rows.push(`<tr class="${isPlotted ? "plotted-component" : ""}"><th scope="row">PC${dimension + 1}${isPlotted ? " <span class=\"plotted-mark\">IN VIEW</span>" : ""}</th><td>${(variance * 100).toFixed(1)}%<small>${(cumulative * 100).toFixed(1)}% cumulative</small></td><td class="interpretation-cell"><strong>${esc(interpretation.title)}</strong><small><b class="direction-plus">+ Positive PC score:</b> ${esc(positiveDirection)}<br /><b class="direction-minus">− Negative PC score:</b> ${esc(negativeDirection)}</small><small class="practical-reading"><b>In practice:</b> ${esc(interpretation.practical)}</small>${caution}</td>${cells}</tr>`);
   }
   $("#pc-driver-rows").innerHTML = rows.join("");
   const frontierCount = state.points ? Math.max(1, Math.ceil(state.points.length * 0.1)) : 0;
-  $("#driver-note").textContent = `Showing ${rows.length} components through ${(cumulative * 100).toFixed(1)}% cumulative variance. The + and − labels name opposite directions: positive PC scores align with higher scores on the listed + features; negative PC scores align with higher scores on the listed − features. PC1 + points toward higher average measured performance. PC2 is oriented so the top ${Math.round((frontierCount / Math.max(1, state.points?.length || 1)) * 100)}% of PC1 models has a positive median PC2 score. That puts the frontier group in the upper-right on the default PC1 × PC2 map, but individual models can still sit below it. Later PCs remain selectable; their signs are arbitrary. Themes describe benchmark-score patterns, not model size or RL training.`;
+  $("#driver-note").textContent = `Only PC1–PC${analysis.variance.length} are computed and selectable; together they explain ${(cumulative * 100).toFixed(1)}% of variance. The + and − labels name opposite directions: positive PC scores align with higher scores on the listed + features; negative PC scores align with higher scores on the listed − features. PC1 + points toward higher average measured performance. PC2 is oriented so the top ${Math.round((frontierCount / Math.max(1, state.points?.length || 1)) * 100)}% of PC1 models has a positive median PC2 score. That puts the frontier group in the upper-right on the default PC1 × PC2 map, but individual models can still sit below it. The practical reads are benchmark-based hypotheses, not guarantees for your workload or evidence about training method.`;
 }
 
 function interpretComponent(analysis, labels, dimension) {
@@ -201,7 +200,19 @@ function interpretComponent(analysis, labels, dimension) {
       : `${ranked[0].theme} variation`;
     if (analysis.variance[dimension] < 0.02) caution = "Low-variance residual; interpret cautiously.";
   }
-  return { title, positive: positiveDrivers, negative: negativeDrivers, caution };
+  const positivePractical = positiveSummary || [...new Set(positiveDrivers.map(featureTheme))].join(" / ") || "the positive-loading benchmarks";
+  const negativePractical = negativeSummary || [...new Set(negativeDrivers.map(featureTheme))].join(" / ") || "the negative-loading benchmarks";
+  const priceIndex = labels.findIndex((label) => label.toLowerCase().includes("price"));
+  const priceLoading = priceIndex >= 0 ? analysis.loadings[priceIndex][dimension] : 0;
+  let practical;
+  if (dimension === 0 && signCoherence > 0.85 && topThemes.size >= 4 && priceLoading < 0) {
+    practical = "Performance/price trade-off: positive side generally tracks stronger measured benchmarks; negative side leans toward better price efficiency. Compare actual prices and your task-specific scores.";
+  } else if (dimension === 0 && signCoherence > 0.85 && topThemes.size >= 4) {
+    practical = "Use as a broad benchmark-strength screen: more positive (rightward in the default view) generally means stronger across this benchmark mix. Check the task-specific scores before choosing.";
+  } else {
+    practical = `A trade-off, not a universal rank: favor + when ${positivePractical.toLowerCase()} is a priority; favor − when ${negativePractical.toLowerCase()} matters more. Check your workload-specific scores.`;
+  }
+  return { title, positive: positiveDrivers, negative: negativeDrivers, practical, caution };
 }
 
 function featureTheme(label) {
@@ -304,7 +315,7 @@ function pcaWithMissing(input, labels) {
     }
     if (change < 1e-4) break;
   }
-  const dimensions = Math.max(1, Math.min(10, p, n - 1));
+  const dimensions = Math.max(1, Math.min(3, p, n - 1));
   const fitted = fitPca(matrix, dimensions);
   return { ...fitted, matrix, missing, means, scales, estimated: missing, labels };
 }
