@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f6f7f5" />
+    <meta name="description" content="Compare language models across benchmarks with principal component analysis." />
+    <title>Model Atlas — LLM PCA</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="wordmark" href="./" aria-label="Model Atlas home"><span class="mark">M</span><span>MODEL ATLAS</span></a>
+        <div class="top-meta"><span class="live-dot"></span><span id="updated-label">Loading data…</span><a href="https://github.com/lachlan-git/llm_pca" target="_blank" rel="noreferrer">SOURCE ↗</a></div>
+      </header>
+
+      <section class="intro">
+        <div class="eyebrow">A compact map of model capability</div>
+        <h1>Many benchmarks.<br /><span>A little more clarity.</span></h1>
+        <p class="lede">Project model performance into a few dimensions. Find the frontier, spot the trade-offs, and see what the missing scores probably look like.</p>
+      </section>
+
+      <section class="control-row" aria-label="Chart controls">
+        <div class="segmented" role="group" aria-label="PCA mode">
+          <button class="mode-button active" data-mode="performance">Performance</button>
+          <button class="mode-button" data-mode="value">Performance + cost</button>
+        </div>
+        <label class="toggle"><input id="deemphasize-toggle" type="checkbox" checked /><span class="switch"></span><span>Dim old &amp; weak</span></label>
+        <button id="about-button" class="text-button">How to read this <span>↗</span></button>
+      </section>
+
+      <section class="viz-card" aria-label="Principal component map">
+        <div class="viz-heading">
+          <div><div class="section-kicker">MODEL SPACE <span class="small-separator">/</span> <span id="mode-caption">PERFORMANCE ONLY</span></div><h2 id="chart-title">The strongest models rise to the right</h2></div>
+          <div class="chart-stats"><span id="model-count">— models</span><span class="stat-separator">·</span><span id="benchmark-count">— benchmarks</span></div>
+        </div>
+        <div class="chart-wrap" id="chart-wrap"><div class="loading">Loading the latest model map…</div></div>
+        <div class="chart-footer"><span id="axis-note">Axes are data-driven; direction is oriented so stronger performance trends right.</span><span class="chart-hint">SELECT A DOT TO INSPECT <span>↗</span></span></div>
+      </section>
+
+      <section class="below-grid">
+        <article class="card family-card">
+          <div class="card-heading"><div><div class="section-kicker">MODEL FAMILIES</div><h2>Who’s on the map</h2></div><span class="tiny-label">BY PROVIDER</span></div>
+          <div id="family-list" class="family-list"></div>
+        </article>
+        <article class="card read-card">
+          <div class="section-kicker">THE SHORT VERSION</div>
+          <h2 id="read-title">A useful map, not a final answer.</h2>
+          <p id="read-copy">Principal components compress correlated benchmark scores into a few independent axes. Hover over a point for its family; select it for its scores and any estimated benchmarks.</p>
+          <div id="loading-note" class="notice" hidden></div>
+          <a class="method-link" href="https://github.com/lachlan-git/llm_pca#method" target="_blank" rel="noreferrer">Method &amp; data sources <span>↗</span></a>
+        </article>
+      </section>
+
+      <section class="data-strip"><span class="live-dot"></span><span>Refreshes daily</span><span class="strip-divider">·</span><span>Arena snapshots (CC BY 4.0) + OpenRouter pricing</span><span class="strip-divider">·</span><a href="https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset" target="_blank" rel="noreferrer">DATA PROVENANCE ↗</a></section>
+      <footer><span>MODEL ATLAS <span class="footer-muted">/ LLM PCA</span></span><span>Independent scores, imperfect signals. Use your judgment.</span></footer>
+    </main>
+
+    <dialog id="model-dialog" class="model-dialog"><form method="dialog"><button class="close-button" aria-label="Close details">×</button></form><div id="model-details"></div></dialog>
+    <dialog id="about-dialog" class="about-dialog"><form method="dialog"><button class="close-button" aria-label="Close">×</button></form><div class="section-kicker">HOW TO READ THIS</div><h2>Think of each dot as a model’s fingerprint.</h2><p>We standardize the selected benchmark scores and use PCA to find the biggest patterns of variation. Models near each other have similar score profiles; models far apart tend to differ. The axes are combinations of benchmarks, not single benchmark scores.</p><p><strong>Performance + cost</strong> adds a lower-is-better log price feature to the same analysis. It can expose a value trade-off, but PC1 or PC2 is not guaranteed to mean “best value” — check the component loadings and the model’s actual price.</p><p>Blank scores are estimated with iterative low-rank reconstruction from the other benchmark scores. Estimates are marked with <span class="estimate-key">≈</span>. They are useful for rough placement, not a substitute for a real evaluation.</p><p>Points are dimmed if they are older than 18 months or in the bottom third of the performance map. Dates are provider catalogue dates where available, not necessarily launch dates.</p><a class="method-link" href="https://github.com/lachlan-git/llm_pca#method" target="_blank" rel="noreferrer">Full methodology <span>↗</span></a></dialog>
+    <script src="app.js" defer></script>
+  </body>
+</html>
