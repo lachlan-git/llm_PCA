@@ -80,6 +80,7 @@ function render() {
   state.analysis = analysis;
   const points = models.map((model, index) => ({ ...model, index, coordinates: analysis.scores[index], estimated: analysis.estimated[index] }));
   orientFirstComponent(points, analysis.matrix.map((row) => mean(row.slice(0, fields.length))), analysis);
+  orientFrontierComponent(points, analysis);
   state.highlightIds = chooseSpotlight(points, analysis);
   state.points = points;
   configureAxes(analysis.scores[0].length);
@@ -140,11 +141,15 @@ function renderDriverTable(analysis, labels) {
     const isPlotted = plottedDimensions.includes(dimension);
     const cells = drivers.map(({ label, loading }) => `<td><span class="driver-chip ${loading >= 0 ? "positive" : "negative"}"><b>${loading >= 0 ? "+" : "−"}${Math.abs(loading).toFixed(2)}</b>${esc(label)}</span></td>`).join("");
     const interpretation = interpretComponent(analysis, labels, dimension);
-    rows.push(`<tr class="${isPlotted ? "plotted-component" : ""}"><th scope="row">PC${dimension + 1}${isPlotted ? " <span class=\"plotted-mark\">IN VIEW</span>" : ""}</th><td>${(variance * 100).toFixed(1)}%<small>${(cumulative * 100).toFixed(1)}% cumulative</small></td><td class="interpretation-cell"><strong>${esc(interpretation.title)}</strong><small>${esc(interpretation.detail)}</small></td>${cells}</tr>`);
+    const positiveDirection = interpretation.positive.length ? interpretation.positive.join(" / ") : "no positive-loading features";
+    const negativeDirection = interpretation.negative.length ? interpretation.negative.join(" / ") : "no negative-loading features";
+    const caution = interpretation.caution ? `<small class="direction-caution">${esc(interpretation.caution)}</small>` : "";
+    rows.push(`<tr class="${isPlotted ? "plotted-component" : ""}"><th scope="row">PC${dimension + 1}${isPlotted ? " <span class=\"plotted-mark\">IN VIEW</span>" : ""}</th><td>${(variance * 100).toFixed(1)}%<small>${(cumulative * 100).toFixed(1)}% cumulative</small></td><td class="interpretation-cell"><strong>${esc(interpretation.title)}</strong><small><b class="direction-plus">+ Positive PC score:</b> ${esc(positiveDirection)}<br /><b class="direction-minus">− Negative PC score:</b> ${esc(negativeDirection)}</small>${caution}</td>${cells}</tr>`);
     if (cumulative >= 0.95) break;
   }
   $("#pc-driver-rows").innerHTML = rows.join("");
-  $("#driver-note").textContent = `Showing ${rows.length} components through ${(cumulative * 100).toFixed(1)}% cumulative variance. Later PCs remain selectable but are omitted here. Themes describe benchmark-score patterns; this data cannot establish model size or RL training. PC2+ signs can flip without changing the PCA.`;
+  const frontierCount = state.points ? Math.max(1, Math.ceil(state.points.length * 0.1)) : 0;
+  $("#driver-note").textContent = `Showing ${rows.length} components through ${(cumulative * 100).toFixed(1)}% cumulative variance. The + and − labels name opposite directions: positive PC scores align with higher scores on the listed + features; negative PC scores align with higher scores on the listed − features. PC1 + points toward higher average measured performance. PC2 is oriented so the top ${Math.round((frontierCount / Math.max(1, state.points?.length || 1)) * 100)}% of PC1 models has a positive median PC2 score. That puts the frontier group in the upper-right on the default PC1 × PC2 map, but individual models can still sit below it. Later PCs remain selectable; their signs are arbitrary. Themes describe benchmark-score patterns, not model size or RL training.`;
 }
 
 function interpretComponent(analysis, labels, dimension) {
@@ -156,14 +161,9 @@ function interpretComponent(analysis, labels, dimension) {
   const signCoherence = Math.max(positiveEnergy, negativeEnergy) / totalEnergy;
   const topThemes = new Set(ranked.slice(0, 6).map((feature) => feature.theme));
 
-  if (dimension === 0 && signCoherence > 0.85 && topThemes.size >= 4) {
-    return { title: "General capability", detail: "Strong across text, coding, vision, search and document evaluations." };
-  }
-
-  if (ranked[0].loading ** 2 / totalEnergy > 0.72) {
-    const variance = (analysis.variance[dimension] * 100).toFixed(1);
-    return { title: `${ranked[0].theme} residual`, detail: `Mostly ${ranked[0].label}; only ${variance}% of variance, so treat as a narrow signal.` };
-  }
+  const positiveDrivers = features.filter((feature) => feature.loading > 0).sort((a, b) => b.loading - a.loading).slice(0, 2).map((feature) => feature.label);
+  const negativeDrivers = features.filter((feature) => feature.loading < 0).sort((a, b) => a.loading - b.loading).slice(0, 2).map((feature) => feature.label);
+  let title, caution = "";
 
   const sideThemes = (sign) => {
     const groups = new Map();
@@ -179,13 +179,24 @@ function interpretComponent(analysis, labels, dimension) {
   const positive = sideThemes(1), negative = sideThemes(-1);
   const positiveSummary = positive.slice(0, 2).join(" / ");
   const negativeSummary = negative.slice(0, 2).join(" / ");
-  const title = positiveSummary && negativeSummary && positiveSummary !== negativeSummary
-    ? `${positiveSummary} ↔ ${negativeSummary}`
-    : `${ranked[0].theme} variation`;
-  const positiveDrivers = features.filter((feature) => feature.loading > 0).sort((a, b) => b.loading - a.loading).slice(0, 2).map((feature) => feature.label);
-  const negativeDrivers = features.filter((feature) => feature.loading < 0).sort((a, b) => a.loading - b.loading).slice(0, 2).map((feature) => feature.label);
-  const lowVariance = analysis.variance[dimension] < 0.02 ? " Low-variance residual; interpret cautiously." : "";
-  return { title, detail: `Contrasts ${positiveDrivers.join(" / ")} with ${negativeDrivers.join(" / ")}.${lowVariance}` };
+
+  if (dimension === 0 && signCoherence > 0.85 && topThemes.size >= 4) {
+    title = "General capability";
+  }
+
+  else if (ranked[0].loading ** 2 / totalEnergy > 0.72) {
+    const variance = (analysis.variance[dimension] * 100).toFixed(1);
+    title = `${ranked[0].theme} residual`;
+    caution = `Narrow signal: mostly ${ranked[0].label}; ${variance}% of variance.`;
+  }
+
+  else {
+    title = positiveSummary && negativeSummary && positiveSummary !== negativeSummary
+      ? `${positiveSummary} ↔ ${negativeSummary}`
+      : `${ranked[0].theme} variation`;
+    if (analysis.variance[dimension] < 0.02) caution = "Low-variance residual; interpret cautiously.";
+  }
+  return { title, positive: positiveDrivers, negative: negativeDrivers, caution };
 }
 
 function featureTheme(label) {
@@ -216,6 +227,21 @@ function orientFirstComponent(points, performance, analysis) {
   if (association < 0) {
     points.forEach((point) => { point.coordinates[0] *= -1; });
     analysis?.loadings.forEach((feature) => { feature[0] *= -1; });
+  }
+}
+
+// PCA component signs are arbitrary. Keep PC1 pointing toward overall measured
+// performance, then orient PC2 so the top-PC1 frontier cohort sits above zero.
+function orientFrontierComponent(points, analysis) {
+  if (points.length < 2 || !analysis?.loadings?.length || analysis.loadings[0].length < 2) return;
+  const frontierCount = Math.max(1, Math.ceil(points.length * 0.1));
+  const frontier = [...points].sort((a, b) => b.coordinates[0] - a.coordinates[0]).slice(0, frontierCount);
+  const scores = frontier.map((point) => point.coordinates[1]).sort((a, b) => a - b);
+  const middle = Math.floor(scores.length / 2);
+  const median = scores.length % 2 ? scores[middle] : (scores[middle - 1] + scores[middle]) / 2;
+  if (median < 0) {
+    points.forEach((point) => { point.coordinates[1] *= -1; });
+    analysis.loadings.forEach((feature) => { feature[1] *= -1; });
   }
 }
 
@@ -409,8 +435,11 @@ function calloutMarkup(items, bounds) {
   const maxWidth = Math.min(190, bounds.right - bounds.left - 4);
   const placed = [];
   const blockers = items.map((item) => ({ x: item.x, y: item.y, id: item.point.id }));
-  const directions = [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 1], [-1, -1], [-1, 1]];
-  const offsets = [15, 24, 34, 46, 60];
+  const directions = Array.from({ length: 16 }, (_, index) => {
+    const angle = index * Math.PI / 8;
+    return [Math.cos(angle), Math.sin(angle)];
+  });
+  const offsets = [15, 24, 34, 46, 60, 78, 100, 125, 150, 178];
   const sorted = [...items].sort((a, b) => b.point.coordinates[0] - a.point.coordinates[0]);
 
   for (const item of sorted) {
