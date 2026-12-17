@@ -46,6 +46,12 @@
         <span id="drag-hint" class="drag-hint" hidden>DRAG TO ROTATE</span>
       </section>
 
+      <label class="label-control" for="label-count">
+        <span>POINT LABELS</span>
+        <input id="label-count" type="range" min="0" max="21" value="6" step="1" aria-label="Number of model point labels" />
+        <output id="label-count-value" for="label-count">6 / 21</output>
+      </label>
+
       <section class="viz-card" aria-label="Principal component map">
         <div class="viz-heading">
           <div><div class="section-kicker">MODEL SPACE <span class="small-separator">/</span> <span id="mode-caption">PERFORMANCE ONLY</span></div><h2 id="chart-title">The strongest models rise to the right</h2></div>

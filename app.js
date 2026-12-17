@@ -1,6 +1,6 @@
 const PALETTE = ["#2e7257", "#c6794f", "#537a9c", "#9672a7", "#c19a42", "#4e9690", "#bd6471", "#66737d", "#839b4e", "#9c7355"];
 const MAJOR_LABS = new Set(["openai", "anthropic", "google", "googledeepmind", "xai", "meta", "alibaba", "deepseek", "mistral", "amazon", "zai", "zhipu", "moonshot", "minimax", "xiaomi", "tencent", "cohere", "microsoft", "bytedance", "baidu", "nvidia", "perplexity"]);
-const state = { data: null, mode: "performance", focus: true, view: "2d", axisIndices: [0, 1, 2], rotationX: -0.34, rotationY: 0.62, drag: null, selected: null, analysis: null };
+const state = { data: null, mode: "performance", focus: true, view: "2d", axisIndices: [0, 1, 2], rotationX: -0.34, rotationY: 0.62, drag: null, selected: null, analysis: null, labelCount: 6, labelCountCustomized: false, labelIds: new Set() };
 let calloutMeasureContext = null;
 const $ = (selector) => document.querySelector(selector);
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -28,6 +28,12 @@ function bindControls() {
     render();
   }));
   $("#focus-toggle").addEventListener("change", (event) => { state.focus = event.target.checked; drawCurrentChart(); renderFamilies(state.points); });
+  $("#label-count").addEventListener("input", (event) => {
+    state.labelCount = Number(event.target.value);
+    state.labelCountCustomized = true;
+    updateLabelCountOutput();
+    drawCurrentChart();
+  });
   document.querySelectorAll(".view-button").forEach((button) => button.addEventListener("click", () => {
     state.view = button.dataset.view;
     document.querySelectorAll(".view-button").forEach((item) => item.classList.toggle("active", item === button));
@@ -83,6 +89,7 @@ function render() {
   orientFrontierComponent(points, analysis);
   state.highlightIds = chooseSpotlight(points, analysis);
   state.points = points;
+  configureLabelControl();
   configureAxes(analysis.scores[0].length);
   const current = new Date(generatedAt || Date.now());
   $("#updated-label").textContent = `UPDATED ${current.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }).toUpperCase()}`;
@@ -337,6 +344,9 @@ function drawChart(points, labels, analysis) {
   const host = $("#chart-wrap"), width = Math.max(320, host.clientWidth), height = host.clientHeight || 430;
   const families = [...new Set(points.map((point) => point.provider || "Unknown"))];
   const colors = new Map(families.map((name, i) => [name, PALETTE[i % PALETTE.length]]));
+  state.labelIds = new Set(points.filter((point) => state.highlightIds.has(point.id))
+    .sort((a, b) => b.coordinates[0] - a.coordinates[0])
+    .slice(0, state.labelCount).map((point) => point.id));
   state.colors = colors;
   host.classList.toggle("is-3d", state.view === "3d");
   if (state.view === "3d") draw3D(host, points, labels, analysis, colors, width, height);
@@ -366,7 +376,7 @@ function draw2D(host, points, labels, analysis, colors, width, height) {
   svg += `<text class="axis-label" text-anchor="middle" x="${margin.left + plotW / 2}" y="${height - 12}">${xLabel} · ${(analysis.variance[xIndex] * 100).toFixed(1)}% variance</text>`;
   svg += `<text class="axis-label" text-anchor="middle" transform="translate(13 ${margin.top + plotH / 2}) rotate(-90)">${yLabel} · ${(analysis.variance[yIndex] * 100).toFixed(1)}% variance</text>`;
   svg += `<text class="tick-label" x="${margin.left + 2}" y="${margin.top - 9}">${xLabel} drivers: ${esc(drivers)}</text>`;
-  const labelPoints = points.filter((point) => state.highlightIds.has(point.id)).map((point) => ({
+  const labelPoints = points.filter((point) => state.labelIds.has(point.id)).map((point) => ({
     point, x: x(point.coordinates[xIndex] || 0), y: y(point.coordinates[yIndex] || 0), text: shortName(point.name),
   }));
   points.forEach((point) => {
@@ -413,7 +423,7 @@ function draw3D(host, points, labels, analysis, colors, width, height) {
     const { point, screen } = item, selected = state.selected === point.id;
     svg += `<circle class="point${contextPoint(point) ? " context" : ""}${selected ? " selected" : ""}" data-index="${point.index}" cx="${screen.x}" cy="${screen.y}" r="${(selected ? 6.8 : state.highlightIds.has(point.id) ? 5.2 : 4.1) * Math.max(.72, screen.perspective)}" fill="${colors.get(point.provider || "Unknown")}" stroke="white" stroke-width="1.3" tabindex="0" role="button" aria-label="${esc(point.name)}"/>`;
   }
-  const labelPoints = ordered.filter(({ point }) => state.highlightIds.has(point.id)).map(({ point, screen }) => ({
+  const labelPoints = ordered.filter(({ point }) => state.labelIds.has(point.id)).map(({ point, screen }) => ({
     point, x: screen.x, y: screen.y, text: shortName(point.name),
   }));
   svg += calloutMarkup(labelPoints, { left: 8, top: 24, right: width - 8, bottom: height - 24 });
@@ -492,6 +502,25 @@ function bindPoints(host, points, dimensions) {
   });
 }
 
+function configureLabelControl() {
+  const control = $("#label-count");
+  if (!control || !state.highlightIds) return;
+  const maximum = state.highlightIds.size;
+  control.max = String(maximum);
+  if (!state.labelCountCustomized) {
+    state.labelCount = window.matchMedia("(max-width: 700px)").matches ? Math.min(6, maximum) : maximum;
+  } else {
+    state.labelCount = Math.min(state.labelCount, maximum);
+  }
+  control.value = String(state.labelCount);
+  updateLabelCountOutput();
+}
+
+function updateLabelCountOutput() {
+  const output = $("#label-count-value");
+  if (output) output.value = `${state.labelCount} / ${state.highlightIds?.size ?? 0}`;
+}
+
 function shortName(name) { return String(name).replace(/\s*\([^)]*\)/g, "").replace(/\s+\d{4}-\d{2}-\d{2}\b/g, "").replace(/[- ]\d{8}\b/g, "").trim(); }
 function renderFamilies(points) {
   const counts = new Map();
@@ -525,5 +554,5 @@ function showModel(point) {
 }
 function fmt(value) { return Number.isFinite(value) ? value.toFixed(value < .01 ? 4 : 2) : "—"; }
 
-window.addEventListener("resize", () => { if (state.points) { drawChart(state.points, state.analysis.labels, state.analysis); renderFamilies(state.points); } });
+window.addEventListener("resize", () => { if (state.points) { configureLabelControl(); drawChart(state.points, state.analysis.labels, state.analysis); renderFamilies(state.points); } });
 start();

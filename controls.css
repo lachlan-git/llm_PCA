@@ -31,6 +31,11 @@
 .axis-select-wrap{display:flex;align-items:center;gap:6px;font:9px var(--mono);color:#829087}
 .axis-select{appearance:none;min-width:62px;border:1px solid #e4e9e4;border-radius:6px;background:#fff;color:#34443a;padding:6px 21px 6px 8px;font:10px var(--mono);cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,#819087 50%),linear-gradient(135deg,#819087 50%,transparent 50%);background-position:calc(100% - 9px) 9px,calc(100% - 6px) 9px;background-size:3px 3px;background-repeat:no-repeat}
 .axis-select:focus-visible{outline:2px solid #70a28a;outline-offset:1px}
+.label-control{display:flex;align-items:center;gap:9px;width:min(280px,100%);margin:-8px 0 12px auto;color:#829087;font:9px var(--mono);letter-spacing:.08em}
+.label-control span{white-space:nowrap}
+.label-control input{flex:1;min-width:80px;margin:0;accent-color:var(--green);cursor:pointer}
+.label-control input:focus-visible{outline:2px solid #70a28a;outline-offset:3px}
+.label-control output{min-width:42px;text-align:right;color:#58685e;font:10px var(--mono);letter-spacing:0}
 .drag-hint{margin-left:auto;font:9px var(--mono);letter-spacing:.08em;color:#9aa49c}
 .chart-hint{display:flex;align-items:center;gap:12px}
 .legend-key{display:flex;align-items:center;gap:5px;white-space:nowrap;font:8px var(--mono);letter-spacing:.04em;color:#89948d}
@@ -53,6 +58,7 @@
   .axis-controls{gap:7px;flex-wrap:wrap;margin:-2px 0 12px}
   .axis-controls-label{margin-left:0}
   .axis-select{min-width:56px;padding-left:6px}
+  .label-control{width:100%;margin:-5px 0 11px}
   .drag-hint{margin-left:2px}
   .chart-hint{gap:8px}
   .chart-footer{height:auto;min-height:47px;padding:9px 0;flex-wrap:wrap}
