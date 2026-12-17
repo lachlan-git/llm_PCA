@@ -28,12 +28,9 @@ function bindControls() {
     render();
   }));
   $("#focus-toggle").addEventListener("change", (event) => { state.focus = event.target.checked; drawCurrentChart(); renderFamilies(state.points); });
-  $("#label-count").addEventListener("input", (event) => {
-    state.labelCount = Number(event.target.value);
-    state.labelCountCustomized = true;
-    updateLabelCountOutput();
-    drawCurrentChart();
-  });
+  $("#label-count").addEventListener("input", handleLabelCountChange);
+  // Some touch browsers only commit range changes on release.
+  $("#label-count").addEventListener("change", handleLabelCountChange);
   document.querySelectorAll(".view-button").forEach((button) => button.addEventListener("click", () => {
     state.view = button.dataset.view;
     document.querySelectorAll(".view-button").forEach((item) => item.classList.toggle("active", item === button));
@@ -514,6 +511,15 @@ function configureLabelControl() {
   }
   control.value = String(state.labelCount);
   updateLabelCountOutput();
+}
+
+function handleLabelCountChange(event) {
+  const count = Number(event.currentTarget.value);
+  const changed = count !== state.labelCount || !state.labelCountCustomized;
+  state.labelCount = count;
+  state.labelCountCustomized = true;
+  updateLabelCountOutput();
+  if (changed) drawCurrentChart();
 }
 
 function updateLabelCountOutput() {
