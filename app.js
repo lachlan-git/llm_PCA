@@ -1,6 +1,6 @@
 const PALETTE = ["#2e7257", "#c6794f", "#537a9c", "#9672a7", "#c19a42", "#4e9690", "#bd6471", "#66737d", "#839b4e", "#9c7355"];
 const MAJOR_LABS = new Set(["openai", "anthropic", "google", "googledeepmind", "xai", "meta", "alibaba", "deepseek", "mistral", "amazon", "zai", "zhipu", "moonshot", "minimax", "xiaomi", "tencent", "cohere", "microsoft", "bytedance", "baidu", "nvidia", "perplexity"]);
-const MIN_MEASURED_BENCHMARKS = 3;
+const MIN_MEASURED_BENCHMARKS = 4;
 const state = { data: null, mode: "performance", focus: true, view: "2d", axisIndices: [0, 1, 2], rotationX: -0.34, rotationY: 0.62, drag: null, selected: null, analysis: null, labelCount: 6, labelCountCustomized: false, labelIds: new Set() };
 let calloutMeasureContext = null;
 const $ = (selector) => document.querySelector(selector);
@@ -210,7 +210,7 @@ function interpretComponent(analysis, labels, dimension) {
   } else if (dimension === 0 && signCoherence > 0.85 && topThemes.size >= 4) {
     practical = "Use as a broad benchmark-strength screen: more positive (rightward in the default view) generally means stronger across this benchmark mix. Check the task-specific scores before choosing.";
   } else {
-    practical = `A trade-off, not a universal rank: favor + when ${positivePractical.toLowerCase()} is a priority; favor − when ${negativePractical.toLowerCase()} matters more. Check your workload-specific scores.`;
+    practical = `A trade-off, not a universal rank: + favors ${positivePractical.toLowerCase()}; − favors ${negativePractical.toLowerCase()}. Use the side that matches your workload, then check task-specific scores.`;
   }
   return { title, positive: positiveDrivers, negative: negativeDrivers, practical, caution };
 }
