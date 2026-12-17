@@ -1,6 +1,7 @@
 const PALETTE = ["#2e7257", "#c6794f", "#537a9c", "#9672a7", "#c19a42", "#4e9690", "#bd6471", "#66737d", "#839b4e", "#9c7355"];
 const MAJOR_LABS = new Set(["openai", "anthropic", "google", "googledeepmind", "xai", "meta", "alibaba", "deepseek", "mistral", "amazon", "zai", "zhipu", "moonshot", "minimax", "xiaomi", "tencent", "cohere", "microsoft", "bytedance", "baidu", "nvidia", "perplexity"]);
 const state = { data: null, mode: "performance", focus: true, view: "2d", axisIndices: [0, 1, 2], rotationX: -0.34, rotationY: 0.62, drag: null, selected: null, analysis: null };
+let calloutMeasureContext = null;
 const $ = (selector) => document.querySelector(selector);
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -339,12 +340,17 @@ function draw2D(host, points, labels, analysis, colors, width, height) {
   svg += `<text class="axis-label" text-anchor="middle" x="${margin.left + plotW / 2}" y="${height - 12}">${xLabel} · ${(analysis.variance[xIndex] * 100).toFixed(1)}% variance</text>`;
   svg += `<text class="axis-label" text-anchor="middle" transform="translate(13 ${margin.top + plotH / 2}) rotate(-90)">${yLabel} · ${(analysis.variance[yIndex] * 100).toFixed(1)}% variance</text>`;
   svg += `<text class="tick-label" x="${margin.left + 2}" y="${margin.top - 9}">${xLabel} drivers: ${esc(drivers)}</text>`;
-  const labelPoints = points.filter((point) => state.highlightIds.has(point.id)).sort((a, b) => b.coordinates[xIndex] - a.coordinates[xIndex]);
+  const labelPoints = points.filter((point) => state.highlightIds.has(point.id)).map((point) => ({
+    point, x: x(point.coordinates[xIndex] || 0), y: y(point.coordinates[yIndex] || 0), text: shortName(point.name),
+  }));
   points.forEach((point) => {
     const cx = x(point.coordinates[xIndex] || 0), cy = y(point.coordinates[yIndex] || 0), selected = state.selected === point.id;
     svg += `<circle class="point${contextPoint(point) ? " context" : ""}${selected ? " selected" : ""}" data-index="${point.index}" cx="${cx}" cy="${cy}" r="${selected ? 6.8 : state.highlightIds.has(point.id) ? 5.2 : 4.1}" fill="${colors.get(point.provider || "Unknown")}" stroke="white" stroke-width="1.3" tabindex="0" role="button" aria-label="${esc(point.name)}"/>`;
   });
-  labelPoints.forEach((point) => { const cx = x(point.coordinates[xIndex] || 0), cy = y(point.coordinates[yIndex] || 0); svg += `<text class="point-label" x="${cx + 8}" y="${cy - 8}">${esc(shortName(point.name))}</text>`; });
+  svg += calloutMarkup(labelPoints, {
+    left: margin.left + 4, top: margin.top + 10,
+    right: margin.left + plotW - 4, bottom: margin.top + plotH - 4,
+  });
   svg += `</svg>`;
   host.innerHTML = svg;
   bindPoints(host, points, [xIndex, yIndex]);
@@ -381,8 +387,10 @@ function draw3D(host, points, labels, analysis, colors, width, height) {
     const { point, screen } = item, selected = state.selected === point.id;
     svg += `<circle class="point${contextPoint(point) ? " context" : ""}${selected ? " selected" : ""}" data-index="${point.index}" cx="${screen.x}" cy="${screen.y}" r="${(selected ? 6.8 : state.highlightIds.has(point.id) ? 5.2 : 4.1) * Math.max(.72, screen.perspective)}" fill="${colors.get(point.provider || "Unknown")}" stroke="white" stroke-width="1.3" tabindex="0" role="button" aria-label="${esc(point.name)}"/>`;
   }
-  const labelPoints = ordered.filter(({ point }) => state.highlightIds.has(point.id));
-  for (const { point, screen } of labelPoints) svg += `<text class="point-label" x="${screen.x + 8}" y="${screen.y - 7}">${esc(shortName(point.name))}</text>`;
+  const labelPoints = ordered.filter(({ point }) => state.highlightIds.has(point.id)).map(({ point, screen }) => ({
+    point, x: screen.x, y: screen.y, text: shortName(point.name),
+  }));
+  svg += calloutMarkup(labelPoints, { left: 8, top: 24, right: width - 8, bottom: height - 24 });
   svg += `</svg>`;
   host.innerHTML = svg;
   bindPoints(host, points, axisIndices);
@@ -392,6 +400,54 @@ function componentDrivers(labels, analysis, dimension) {
   return labels.map((label, index) => ({ label, loading: analysis.loadings[index][dimension] }))
     .sort((a, b) => Math.abs(b.loading) - Math.abs(a.loading)).slice(0, 3)
     .map(({ label, loading }) => `${loading >= 0 ? "+" : "−"}${label}`).join(" · ");
+}
+
+function calloutMarkup(items, bounds) {
+  if (!calloutMeasureContext) calloutMeasureContext = document.createElement("canvas").getContext("2d");
+  const context = calloutMeasureContext;
+  if (context) context.font = '600 10px "DM Sans", sans-serif';
+  const maxWidth = Math.min(190, bounds.right - bounds.left - 4);
+  const placed = [];
+  const blockers = items.map((item) => ({ x: item.x, y: item.y, id: item.point.id }));
+  const directions = [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -1], [1, 1], [-1, -1], [-1, 1]];
+  const offsets = [15, 24, 34, 46, 60];
+  const sorted = [...items].sort((a, b) => b.point.coordinates[0] - a.point.coordinates[0]);
+
+  for (const item of sorted) {
+    let text = item.text;
+    const measure = (value) => context ? context.measureText(value).width : value.length * 5.4;
+    while (text.length > 8 && measure(text) + 14 > maxWidth) text = `${text.slice(0, -2).trimEnd()}…`;
+    const box = { width: Math.min(maxWidth, Math.max(54, measure(text) + 14)), height: 18 };
+    let best = null;
+    for (const offset of offsets) for (const [dx, dy] of directions) {
+      const desiredX = item.x + dx * offset, desiredY = item.y + dy * offset;
+      const x = Math.max(bounds.left, Math.min(bounds.right - box.width, desiredX - box.width / 2));
+      const y = Math.max(bounds.top, Math.min(bounds.bottom - box.height, desiredY - box.height / 2));
+      const clampedDistance = Math.abs(x + box.width / 2 - desiredX) + Math.abs(y + box.height / 2 - desiredY);
+      const candidate = { x, y, width: box.width, height: box.height, point: item.point, anchorX: item.x, anchorY: item.y, text };
+      let overlapArea = 0;
+      for (const other of placed) overlapArea += rectOverlap(candidate, other);
+      const pointHits = blockers.reduce((count, point) => count + (point.id !== item.point.id && point.x >= x - 3 && point.x <= x + box.width + 3 && point.y >= y - 3 && point.y <= y + box.height + 3 ? 1 : 0), 0);
+      const score = overlapArea * 100 + pointHits * 1200 + clampedDistance * 2 + offset * 0.35;
+      if (!best || score < best.score) best = { ...candidate, score };
+    }
+    placed.push(best);
+  }
+
+  return placed.map((label) => {
+    const edgeX = Math.max(label.x, Math.min(label.x + label.width, label.anchorX));
+    const edgeY = Math.max(label.y, Math.min(label.y + label.height, label.anchorY));
+    const connector = Math.hypot(edgeX - label.anchorX, edgeY - label.anchorY) > 5
+      ? `<line class="callout-line" x1="${label.anchorX}" y1="${label.anchorY}" x2="${edgeX}" y2="${edgeY}"/>`
+      : "";
+    return `<g class="model-callout" aria-hidden="true">${connector}<rect class="callout-box" x="${label.x}" y="${label.y}" width="${label.width}" height="${label.height}" rx="4"/><text class="callout-label" x="${label.x + 7}" y="${label.y + 12}">${esc(label.text)}</text></g>`;
+  }).join("");
+}
+
+function rectOverlap(a, b) {
+  const width = Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x));
+  const height = Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+  return width * height;
 }
 
 function bindPoints(host, points, dimensions) {
@@ -406,7 +462,7 @@ function bindPoints(host, points, dimensions) {
   });
 }
 
-function shortName(name) { return String(name).replace(/\s*\([^)]*\)/g, "").replace(/\s+(\d{4}-\d{2}-\d{2}).*/, "").trim(); }
+function shortName(name) { return String(name).replace(/\s*\([^)]*\)/g, "").replace(/\s+\d{4}-\d{2}-\d{2}\b/g, "").replace(/[- ]\d{8}\b/g, "").trim(); }
 function renderFamilies(points) {
   const counts = new Map();
   points.filter((point) => !state.focus || state.highlightIds.has(point.id)).forEach((point) => counts.set(point.provider || "Unknown", (counts.get(point.provider || "Unknown") || 0) + 1));

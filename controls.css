@@ -38,6 +38,10 @@
 .point.context{opacity:.22;fill:#cfd7d0!important;stroke:#fff!important}
 .point.context:hover,.point.context:focus{opacity:.85;fill:#8c9990!important;stroke:#526157!important}
 .point-label{font-size:9px}
+.model-callout{pointer-events:none}
+.callout-line{stroke:#93a398;stroke-width:.8;stroke-opacity:.8;stroke-dasharray:2 2}
+.callout-box{fill:#fff;fill-opacity:.96;stroke:#dbe4dc;stroke-width:.8}
+.callout-label{fill:#33463a;font:600 9px var(--sans);dominant-baseline:alphabetic}
 .chart-wrap.is-3d{cursor:grab;touch-action:none}
 .chart-wrap.is-3d.dragging{cursor:grabbing}
 .axis-3d{stroke-width:1.2;opacity:.72}
