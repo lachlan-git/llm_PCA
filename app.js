@@ -1,5 +1,6 @@
 const PALETTE = ["#2e7257", "#c6794f", "#537a9c", "#9672a7", "#c19a42", "#4e9690", "#bd6471", "#66737d", "#839b4e", "#9c7355"];
-const state = { data: null, mode: "performance", deemphasize: true, selected: null, analysis: null };
+const MAJOR_LABS = new Set(["openai", "anthropic", "google", "googledeepmind", "xai", "meta", "alibaba", "deepseek", "mistral", "amazon", "zai", "zhipu", "moonshot", "minimax", "xiaomi", "tencent", "cohere", "microsoft", "bytedance", "baidu", "nvidia", "perplexity"]);
+const state = { data: null, mode: "performance", focus: true, view: "2d", axisIndices: [0, 1, 2], rotationX: -0.34, rotationY: 0.62, drag: null, selected: null, analysis: null };
 const $ = (selector) => document.querySelector(selector);
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -25,12 +26,46 @@ function bindControls() {
     document.querySelectorAll(".mode-button").forEach((item) => item.classList.toggle("active", item === button));
     render();
   }));
-  $("#deemphasize-toggle").addEventListener("change", (event) => { state.deemphasize = event.target.checked; render(); });
+  $("#focus-toggle").addEventListener("change", (event) => { state.focus = event.target.checked; drawCurrentChart(); renderFamilies(state.points); });
+  document.querySelectorAll(".view-button").forEach((button) => button.addEventListener("click", () => {
+    state.view = button.dataset.view;
+    document.querySelectorAll(".view-button").forEach((item) => item.classList.toggle("active", item === button));
+    $("#z-axis-wrap").hidden = state.view !== "3d";
+    $("#drag-hint").hidden = state.view !== "3d";
+    drawCurrentChart();
+  }));
+  document.querySelectorAll(".axis-select").forEach((select) => select.addEventListener("change", () => {
+    state.axisIndices = [Number($("#x-axis").value), Number($("#y-axis").value), Number($("#z-axis").value)];
+    drawCurrentChart();
+  }));
+  const host = $("#chart-wrap");
+  host.addEventListener("pointerdown", (event) => {
+    if (state.view !== "3d" || event.target.closest(".point")) return;
+    state.drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    host.classList.add("dragging");
+    host.setPointerCapture(event.pointerId);
+  });
+  host.addEventListener("pointermove", (event) => {
+    if (!state.drag || event.pointerId !== state.drag.pointerId) return;
+    state.rotationY += (event.clientX - state.drag.x) * 0.008;
+    state.rotationX += (event.clientY - state.drag.y) * 0.008;
+    state.drag.x = event.clientX;
+    state.drag.y = event.clientY;
+    drawCurrentChart();
+  });
+  const stopDrag = () => { state.drag = null; host.classList.remove("dragging"); };
+  host.addEventListener("pointerup", stopDrag);
+  host.addEventListener("pointercancel", stopDrag);
   $("#about-button").addEventListener("click", () => $("#about-dialog").showModal());
 }
 
 function render() {
-  const { models, benchmarks, generatedAt } = state.data;
+  const { models: allModels, benchmarks, generatedAt } = state.data;
+  const benchmarkCount = benchmarks.length;
+  const models = allModels.filter((model) => benchmarks.reduce((count, benchmark) => count + (Number.isFinite(model.scores?.[benchmark.key]) ? 1 : 0), 0) >= 2);
+  state.excludedSingleBenchmark = allModels.length - models.length;
+  state.visibleModels = models;
+  if (models.length < 3) throw new Error("Not enough models have multiple measured benchmarks for PCA.");
   const mode = state.mode;
   const fields = benchmarks.map((benchmark) => benchmark.key);
   const includeCost = mode === "value";
@@ -42,23 +77,49 @@ function render() {
   state.analysis = analysis;
   const points = models.map((model, index) => ({ ...model, index, coordinates: analysis.scores[index], estimated: analysis.estimated[index] }));
   orientFirstComponent(points, analysis.matrix.map((row) => mean(row.slice(0, fields.length))));
+  state.highlightIds = chooseSpotlight(points, analysis);
   state.points = points;
+  configureAxes(analysis.scores[0].length);
   const current = new Date(generatedAt || Date.now());
   $("#updated-label").textContent = `UPDATED ${current.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }).toUpperCase()}`;
   $("#model-count").textContent = `${models.length} models`;
-  $("#benchmark-count").textContent = `${benchmarks.length} benchmarks${includeCost ? " + cost" : ""}`;
+  $("#benchmark-count").textContent = `${benchmarks.length} series${includeCost ? " + cost" : ""}`;
+  $("#focus-count").textContent = state.focus ? `${state.highlightIds.size} spotlight` : "all colored";
   $("#mode-caption").textContent = includeCost ? "PERFORMANCE + COST" : "PERFORMANCE ONLY";
   $("#chart-title").textContent = includeCost ? "Performance meets price efficiency" : "The strongest models rise to the right";
-  $("#axis-note").textContent = includeCost ? "Price is based on OpenRouter input/output rates; unknown prices are estimated and marked in details." : "Axes are data-driven; direction is oriented so stronger performance trends right.";
+  $("#axis-note").textContent = includeCost
+    ? `Single-benchmark models omitted (${state.excludedSingleBenchmark}); missing prices are estimated for the map.`
+    : `Single-benchmark models omitted (${state.excludedSingleBenchmark}) before PCA; spotlight shows recent major labs and leaders.`;
   const estimates = analysis.estimated.reduce((count, row) => count + row.slice(0, fields.length).filter(Boolean).length, 0);
   $("#loading-note").hidden = estimates === 0;
   if (estimates) $("#loading-note").textContent = `${estimates} benchmark value${estimates === 1 ? "" : "s"} estimated via low-rank projection (≈).`;
   $("#read-title").textContent = includeCost ? "Cheap and capable is its own kind of signal." : "A useful map, not a final answer.";
   $("#read-copy").textContent = includeCost
     ? "The second view adds log price per million tokens to the performance matrix. Inspect the axis loadings and actual provider prices: a component is a pattern, not a promise of value."
-    : "Principal components compress correlated benchmark scores into a few independent axes. Models near each other have similar score profiles; select one for its measured and estimated scores.";
+    : "The spotlight colors the newest models from major labs plus a few performance leaders. The rest stay faint for context. Choose any component through PC10; models with only one measured benchmark are excluded from the fit.";
   drawChart(points, labels, analysis);
   renderFamilies(points);
+}
+
+function configureAxes(componentCount) {
+  document.querySelectorAll(".axis-select").forEach((select, selectIndex) => {
+    const previous = Number(select.value);
+    select.innerHTML = Array.from({ length: componentCount }, (_, index) => `<option value="${index}">PC${index + 1}</option>`).join("");
+    const preferred = Number.isInteger(previous) && previous < componentCount ? previous : state.axisIndices[selectIndex];
+    select.value = String(Math.min(componentCount - 1, Math.max(0, preferred)));
+    state.axisIndices[selectIndex] = Number(select.value);
+  });
+  if (new Set(state.axisIndices).size < 3 && componentCount >= 3) {
+    state.axisIndices = [0, 1, 2];
+    ["#x-axis", "#y-axis", "#z-axis"].forEach((selector, index) => { $(selector).value = String(index); });
+  }
+}
+
+function drawCurrentChart() {
+  if (state.points && state.analysis) {
+    drawChart(state.points, state.analysis.labels, state.analysis);
+    $("#focus-count").textContent = state.focus ? `${state.highlightIds.size} spotlight` : "all colored";
+  }
 }
 
 function finite(value) { return Number.isFinite(value) ? value : null; }
@@ -72,6 +133,36 @@ function orientFirstComponent(points, performance) {
   if (association < 0) points.forEach((point) => { point.coordinates[0] *= -1; });
 }
 
+function chooseSpotlight(points) {
+  const winners = new Map();
+  for (const point of points) {
+    const provider = cleanProvider(point.provider);
+    if (!MAJOR_LABS.has(provider)) continue;
+    const current = winners.get(provider);
+    const measured = Object.keys(point.scores || {}).length;
+    const currentMeasured = current ? Object.keys(current.scores || {}).length : -1;
+    if (!current || (point.created || 0) > (current.created || 0) ||
+      ((point.created || 0) === (current.created || 0) && measured > currentMeasured) ||
+      ((point.created || 0) === (current.created || 0) && measured === currentMeasured && point.coordinates[0] > current.coordinates[0])) {
+      winners.set(provider, point);
+    }
+  }
+  const byDate = [...winners.values()].filter((point) => Number.isFinite(point.created)).sort((a, b) => b.created - a.created);
+  const picked = new Set(byDate.slice(0, 8).map((point) => point.id));
+  const pickedProviders = new Set([...winners].filter(([, point]) => picked.has(point.id)).map(([provider]) => provider));
+  for (const [provider, point] of [...winners].sort((a, b) => b[1].coordinates[0] - a[1].coordinates[0])) {
+    if (picked.size >= 10) break;
+    if (!pickedProviders.has(provider)) { picked.add(point.id); pickedProviders.add(provider); }
+  }
+  for (const point of [...points].sort((a, b) => b.coordinates[0] - a.coordinates[0])) {
+    if (picked.size >= 8) break;
+    const provider = cleanProvider(point.provider);
+    if (!pickedProviders.has(provider)) { picked.add(point.id); pickedProviders.add(provider); }
+  }
+  return picked;
+}
+function cleanProvider(value) { return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, ""); }
+
 // Standardize columns, iteratively reconstruct only missing cells, and fit PCA.
 function pcaWithMissing(input, labels) {
   const n = input.length, p = input[0]?.length || 0;
@@ -83,7 +174,7 @@ function pcaWithMissing(input, labels) {
   });
   const missing = input.map((row) => row.map((value) => !Number.isFinite(value)));
   const matrix = input.map((row) => row.map((value, j) => Number.isFinite(value) ? (value - means[j]) / scales[j] : 0));
-  const rank = Math.max(1, Math.min(3, p - 1, n - 1));
+  const rank = Math.max(1, Math.min(3, p, n - 1));
   for (let iteration = 0; iteration < 35; iteration++) {
     const model = fitPca(matrix, rank);
     let change = 0;
@@ -95,7 +186,8 @@ function pcaWithMissing(input, labels) {
     }
     if (change < 1e-4) break;
   }
-  const fitted = fitPca(matrix, rank);
+  const dimensions = Math.max(1, Math.min(10, p, n - 1));
+  const fitted = fitPca(matrix, dimensions);
   return { ...fitted, matrix, missing, means, scales, estimated: missing, labels };
 }
 
@@ -130,56 +222,108 @@ function jacobi(source) {
 
 function drawChart(points, labels, analysis) {
   const host = $("#chart-wrap"), width = Math.max(320, host.clientWidth), height = host.clientHeight || 430;
-  const mobile = width < 550, margin = { top: 24, right: mobile ? 16 : 34, bottom: 56, left: mobile ? 49 : 62 };
+  const families = [...new Set(points.map((point) => point.provider || "Unknown"))];
+  const colors = new Map(families.map((name, i) => [name, PALETTE[i % PALETTE.length]]));
+  state.colors = colors;
+  host.classList.toggle("is-3d", state.view === "3d");
+  if (state.view === "3d") draw3D(host, points, labels, analysis, colors, width, height);
+  else draw2D(host, points, labels, analysis, colors, width, height);
+}
+
+function contextPoint(point) { return state.focus && !state.highlightIds.has(point.id); }
+
+function draw2D(host, points, labels, analysis, colors, width, height) {
+  const mobile = width < 550, margin = { top: 26, right: mobile ? 16 : 34, bottom: 56, left: mobile ? 49 : 62 };
   const plotW = width - margin.left - margin.right, plotH = height - margin.top - margin.bottom;
-  const xs = points.map((point) => point.coordinates[0] || 0), ys = points.map((point) => point.coordinates[1] || 0);
+  const [xIndex, yIndex] = state.axisIndices;
+  const xs = points.map((point) => point.coordinates[xIndex] || 0), ys = points.map((point) => point.coordinates[yIndex] || 0);
   const extent = (values) => { let min = Math.min(...values), max = Math.max(...values); if (min === max) { min -= 1; max += 1; } const pad = (max - min) * .12; return [min - pad, max + pad]; };
   const [xMin, xMax] = extent(xs), [yMin, yMax] = extent(ys);
   const x = (v) => margin.left + ((v - xMin) / (xMax - xMin)) * plotW;
   const y = (v) => margin.top + (1 - (v - yMin) / (yMax - yMin)) * plotH;
   const ticks = (min, max, count = 4) => Array.from({ length: count + 1 }, (_, i) => min + (max - min) * i / count);
   const xTicks = ticks(xMin, xMax), yTicks = ticks(yMin, yMax);
-  const families = [...new Set(points.map((point) => point.provider || "Unknown"))];
-  const colors = new Map(families.map((name, i) => [name, PALETTE[i % PALETTE.length]]));
-  const performanceScores = points.map((point) => mean(analysis.matrix[point.index].slice(0, state.data.benchmarks.length)));
-  const sorted = [...performanceScores].sort((a, b) => a - b), weakThreshold = sorted[Math.floor(sorted.length / 3)] ?? -Infinity;
-  const oldThreshold = Date.now() / 1000 - 18 * 30.44 * 86400;
-  const dimmed = (point) => state.deemphasize && ((Number.isFinite(point.created) && point.created < oldThreshold) || performanceScores[point.index] <= weakThreshold);
-  const loadingNames = labels.map((label, j) => ({ label, loading: analysis.loadings[j][0] }))
-    .sort((a, b) => Math.abs(b.loading) - Math.abs(a.loading)).slice(0, 3)
-    .map(({ label, loading }) => `${loading >= 0 ? "+" : "−"}${label}`).join(" · ");
-  let svg = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Scatter plot of models using principal components">`;
+  const xLabel = `PC${xIndex + 1}`, yLabel = `PC${yIndex + 1}`;
+  const drivers = componentDrivers(labels, analysis, xIndex);
+  let svg = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Model PCA scatter plot: ${xLabel} by ${yLabel}">`;
   xTicks.forEach((tick) => { const px = x(tick); svg += `<line class="grid-line" x1="${px}" y1="${margin.top}" x2="${px}" y2="${margin.top + plotH}"/><text class="tick-label" text-anchor="middle" x="${px}" y="${height - margin.bottom + 18}">${tick.toFixed(1)}</text>`; });
   yTicks.forEach((tick) => { const py = y(tick); svg += `<line class="grid-line" x1="${margin.left}" y1="${py}" x2="${margin.left + plotW}" y2="${py}"/><text class="tick-label" text-anchor="end" x="${margin.left - 10}" y="${py + 3}">${tick.toFixed(1)}</text>`; });
   if (xMin < 0 && xMax > 0) svg += `<line class="zero-line" x1="${x(0)}" y1="${margin.top}" x2="${x(0)}" y2="${margin.top + plotH}"/>`;
   if (yMin < 0 && yMax > 0) svg += `<line class="zero-line" x1="${margin.left}" y1="${y(0)}" x2="${margin.left + plotW}" y2="${y(0)}"/>`;
-  svg += `<text class="axis-label" text-anchor="middle" x="${margin.left + plotW / 2}" y="${height - 12}">PC1 · ${(analysis.variance[0] * 100).toFixed(0)}% variance</text>`;
-  svg += `<text class="axis-label" text-anchor="middle" transform="translate(13 ${margin.top + plotH / 2}) rotate(-90)">PC2 · ${((analysis.variance[1] || 0) * 100).toFixed(0)}% variance</text>`;
-  svg += `<text class="tick-label" x="${margin.left + 2}" y="${margin.top - 8}">PC1 drivers: ${esc(loadingNames)}</text>`;
-  const labelPoints = [...points].sort((a, b) => b.coordinates[0] - a.coordinates[0]).slice(0, mobile ? 3 : 5);
+  svg += `<text class="axis-label" text-anchor="middle" x="${margin.left + plotW / 2}" y="${height - 12}">${xLabel} · ${(analysis.variance[xIndex] * 100).toFixed(1)}% variance</text>`;
+  svg += `<text class="axis-label" text-anchor="middle" transform="translate(13 ${margin.top + plotH / 2}) rotate(-90)">${yLabel} · ${(analysis.variance[yIndex] * 100).toFixed(1)}% variance</text>`;
+  svg += `<text class="tick-label" x="${margin.left + 2}" y="${margin.top - 9}">${xLabel} drivers: ${esc(drivers)}</text>`;
+  const labelPoints = points.filter((point) => state.highlightIds.has(point.id)).sort((a, b) => b.coordinates[xIndex] - a.coordinates[xIndex]);
   points.forEach((point) => {
-    const cx = x(point.coordinates[0] || 0), cy = y(point.coordinates[1] || 0), selected = state.selected === point.id;
-    svg += `<circle class="point${dimmed(point) ? " dimmed" : ""}${selected ? " selected" : ""}" data-index="${point.index}" cx="${cx}" cy="${cy}" r="${selected ? 6.7 : 5}" fill="${colors.get(point.provider || "Unknown")}" stroke="white" stroke-width="1.5" tabindex="0" role="button" aria-label="${esc(point.name)}"/>`;
+    const cx = x(point.coordinates[xIndex] || 0), cy = y(point.coordinates[yIndex] || 0), selected = state.selected === point.id;
+    svg += `<circle class="point${contextPoint(point) ? " context" : ""}${selected ? " selected" : ""}" data-index="${point.index}" cx="${cx}" cy="${cy}" r="${selected ? 6.8 : state.highlightIds.has(point.id) ? 5.2 : 4.1}" fill="${colors.get(point.provider || "Unknown")}" stroke="white" stroke-width="1.3" tabindex="0" role="button" aria-label="${esc(point.name)}"/>`;
   });
-  labelPoints.forEach((point) => { const cx = x(point.coordinates[0] || 0), cy = y(point.coordinates[1] || 0); svg += `<text class="point-label" x="${cx + 8}" y="${cy - 8}">${esc(shortName(point.name))}</text>`; });
+  labelPoints.forEach((point) => { const cx = x(point.coordinates[xIndex] || 0), cy = y(point.coordinates[yIndex] || 0); svg += `<text class="point-label" x="${cx + 8}" y="${cy - 8}">${esc(shortName(point.name))}</text>`; });
   svg += `</svg>`;
   host.innerHTML = svg;
+  bindPoints(host, points, [xIndex, yIndex]);
+}
+
+function draw3D(host, points, labels, analysis, colors, width, height) {
+  const axisIndices = state.axisIndices;
+  const domains = axisIndices.map((dimension) => {
+    const values = points.map((point) => point.coordinates[dimension]);
+    const min = Math.min(...values), max = Math.max(...values), mid = (min + max) / 2;
+    return { min, max, mid, half: (max - min) / 2 || 1 };
+  });
+  const normalized = points.map((point) => axisIndices.map((dimension, axis) => (point.coordinates[dimension] - domains[axis].mid) / domains[axis].half));
+  const size = Math.min(width - 48, height - 48) * 0.39, centerX = width / 2, centerY = height / 2 + 5;
+  const camera = 3.8, cx = Math.cos(state.rotationX), sx = Math.sin(state.rotationX), cy = Math.cos(state.rotationY), sy = Math.sin(state.rotationY);
+  const project = ([x, y, z]) => {
+    const rx = x * cy + z * sy, rz = -x * sy + z * cy;
+    const ry = y * cx - rz * sx, depth = y * sx + rz * cx;
+    const perspective = camera / (camera - depth * 0.58);
+    return { x: centerX + rx * size * perspective, y: centerY - ry * size * perspective, depth, perspective };
+  };
+  const origin = project([0, 0, 0]);
+  let svg = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Interactive three-dimensional model PCA plot; drag to rotate">`;
+  const axisColors = ["#2e7257", "#c6794f", "#537a9c"];
+  for (let axis = 0; axis < 3; axis++) {
+    const end = project([axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0]);
+    svg += `<line class="axis-3d" stroke="${axisColors[axis]}" x1="${origin.x}" y1="${origin.y}" x2="${end.x}" y2="${end.y}"/>`;
+    const labelX = end.x + (end.x - origin.x) * .06, labelY = end.y + (end.y - origin.y) * .06;
+    const dimension = axisIndices[axis], label = `PC${dimension + 1} · ${(analysis.variance[dimension] * 100).toFixed(1)}%`;
+    svg += `<text class="axis-3d-label" fill="${axisColors[axis]}" x="${labelX}" y="${labelY}">${esc(label)}</text>`;
+  }
+  const ordered = points.map((point, index) => ({ point, index, screen: project(normalized[index]) })).sort((a, b) => a.screen.depth - b.screen.depth);
+  for (const item of ordered) {
+    const { point, screen } = item, selected = state.selected === point.id;
+    svg += `<circle class="point${contextPoint(point) ? " context" : ""}${selected ? " selected" : ""}" data-index="${point.index}" cx="${screen.x}" cy="${screen.y}" r="${(selected ? 6.8 : state.highlightIds.has(point.id) ? 5.2 : 4.1) * Math.max(.72, screen.perspective)}" fill="${colors.get(point.provider || "Unknown")}" stroke="white" stroke-width="1.3" tabindex="0" role="button" aria-label="${esc(point.name)}"/>`;
+  }
+  const labelPoints = ordered.filter(({ point }) => state.highlightIds.has(point.id));
+  for (const { point, screen } of labelPoints) svg += `<text class="point-label" x="${screen.x + 8}" y="${screen.y - 7}">${esc(shortName(point.name))}</text>`;
+  svg += `</svg>`;
+  host.innerHTML = svg;
+  bindPoints(host, points, axisIndices);
+}
+
+function componentDrivers(labels, analysis, dimension) {
+  return labels.map((label, index) => ({ label, loading: analysis.loadings[index][dimension] }))
+    .sort((a, b) => Math.abs(b.loading) - Math.abs(a.loading)).slice(0, 3)
+    .map(({ label, loading }) => `${loading >= 0 ? "+" : "−"}${label}`).join(" · ");
+}
+
+function bindPoints(host, points, dimensions) {
   host.querySelectorAll(".point").forEach((circle) => {
     const point = points[Number(circle.dataset.index)];
     circle.addEventListener("click", () => showModel(point));
     circle.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); showModel(point); } });
     circle.addEventListener("mouseenter", () => { circle.setAttribute("r", "7"); });
-    circle.addEventListener("mouseleave", () => { circle.setAttribute("r", state.selected === point.id ? "6.7" : "5"); });
-    circle.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "title")).textContent = `${point.name} · PC1 ${point.coordinates[0].toFixed(2)} · PC2 ${(point.coordinates[1] || 0).toFixed(2)}`;
+    circle.addEventListener("mouseleave", () => { circle.setAttribute("r", state.selected === point.id ? "6.8" : state.highlightIds.has(point.id) ? "5.2" : "4.1"); });
+    const tooltip = dimensions.map((dimension) => `PC${dimension + 1} ${point.coordinates[dimension].toFixed(2)}`).join(" · ");
+    circle.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "title")).textContent = `${point.name} · ${tooltip}`;
   });
-  state.colors = colors;
-  state.dimmed = dimmed;
 }
 
 function shortName(name) { return String(name).replace(/\s*\([^)]*\)/g, "").replace(/\s+(\d{4}-\d{2}-\d{2}).*/, "").trim(); }
 function renderFamilies(points) {
   const counts = new Map();
-  points.forEach((point) => counts.set(point.provider || "Unknown", (counts.get(point.provider || "Unknown") || 0) + 1));
+  points.filter((point) => !state.focus || state.highlightIds.has(point.id)).forEach((point) => counts.set(point.provider || "Unknown", (counts.get(point.provider || "Unknown") || 0) + 1));
   $("#family-list").innerHTML = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name, count]) => `<div class="family-chip"><span class="family-dot" style="background:${state.colors.get(name)}"></span>${esc(name)} <b>${count}</b></div>`).join("");
 }
 
@@ -202,10 +346,10 @@ function showModel(point) {
   const priceInfo = price && (Number.isFinite(price.prompt) || Number.isFinite(price.completion))
     ? `<div class="detail-row"><span>Input / output · $ per 1M tokens</span><span>$${fmt(price.prompt)} / $${fmt(price.completion)}</span></div>`
     : `<div class="detail-row"><span>Input / output · $ per 1M tokens</span><span class="estimated">${Number.isFinite(inferredRate) ? `≈$${fmt(inferredRate)} geometric mean` : "Not listed"}</span></div>`;
-  const components = point.coordinates.slice(0, 3).map((score, i) => `<span class="component-pill">PC${i + 1} ${score.toFixed(2)}</span>`).join("");
+  const components = point.coordinates.slice(0, 10).map((score, i) => `<span class="component-pill">PC${i + 1} ${score.toFixed(2)}</span>`).join("");
   $("#model-details").innerHTML = `<div class="detail-family">${esc(point.provider || "Unknown provider")}</div><h2>${esc(point.name)}</h2><div class="detail-sub">${esc(point.id)}${point.license ? ` · ${esc(point.license)}` : ""}</div><div class="component-score">${components}</div><div class="detail-table">${benchmarkRows}${priceInfo}</div><div class="price-note">≈ indicates an iterative low-rank estimate, not a measured benchmark. A geometric-mean price is only a projection when no provider price is listed. Listed rates may vary.</div>`;
   $("#model-dialog").showModal();
-  render();
+  drawCurrentChart();
 }
 function fmt(value) { return Number.isFinite(value) ? value.toFixed(value < .01 ? 4 : 2) : "—"; }
 

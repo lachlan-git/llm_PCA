@@ -1,0 +1,34 @@
+.axis-controls [hidden]{display:none!important}
+.component-score{flex-wrap:wrap}
+.axis-controls{display:flex;align-items:center;gap:10px;margin:-5px 0 15px;min-height:36px;color:#7c8981}
+.view-button{font:500 10px var(--sans);border:0;background:transparent;color:#738078;border-radius:6px;padding:7px 11px;cursor:pointer}
+.view-button.active{background:#fff;color:var(--ink);box-shadow:0 1px 3px #1c372515}
+.axis-controls-label{font:9px var(--mono);letter-spacing:.1em;margin-left:4px}
+.axis-select-wrap{display:flex;align-items:center;gap:6px;font:9px var(--mono);color:#829087}
+.axis-select{appearance:none;min-width:62px;border:1px solid #e4e9e4;border-radius:6px;background:#fff;color:#34443a;padding:6px 21px 6px 8px;font:10px var(--mono);cursor:pointer;background-image:linear-gradient(45deg,transparent 50%,#819087 50%),linear-gradient(135deg,#819087 50%,transparent 50%);background-position:calc(100% - 9px) 9px,calc(100% - 6px) 9px;background-size:3px 3px;background-repeat:no-repeat}
+.axis-select:focus-visible{outline:2px solid #70a28a;outline-offset:1px}
+.drag-hint{margin-left:auto;font:9px var(--mono);letter-spacing:.08em;color:#9aa49c}
+.chart-hint{display:flex;align-items:center;gap:12px}
+.legend-key{display:flex;align-items:center;gap:5px;white-space:nowrap;font:8px var(--mono);letter-spacing:.04em;color:#89948d}
+.legend-dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.focus-dot{background:var(--green)}
+.context-dot{background:#d9dfda}
+.select-hint{font:9px var(--mono);letter-spacing:.05em;color:#78857d;white-space:nowrap}
+.point.context{opacity:.22;fill:#cfd7d0!important;stroke:#fff!important}
+.point.context:hover,.point.context:focus{opacity:.85;fill:#8c9990!important;stroke:#526157!important}
+.point-label{font-size:9px}
+.chart-wrap.is-3d{cursor:grab;touch-action:none}
+.chart-wrap.is-3d.dragging{cursor:grabbing}
+.axis-3d{stroke-width:1.2;opacity:.72}
+.axis-3d-label{font:9px var(--mono);fill:#738078}
+@media(max-width:700px){
+  .axis-controls{gap:7px;flex-wrap:wrap;margin:-2px 0 12px}
+  .axis-controls-label{margin-left:0}
+  .axis-select{min-width:56px;padding-left:6px}
+  .drag-hint{margin-left:2px}
+  .chart-hint{gap:8px}
+  .chart-footer{height:auto;min-height:47px;padding:9px 0;flex-wrap:wrap}
+  .chart-hint{flex-wrap:wrap}
+  .legend-key{font-size:7px}
+  .select-hint{font-size:8px}
+}

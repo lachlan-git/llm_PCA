@@ -27,6 +27,14 @@ BENCHMARKS = [
     ("search_style_control", "Search", "Search Arena · style-controlled"),
     ("document_style_control", "Documents", "Document Arena · style-controlled"),
     ("agent", "Agent", "Agent Arena · aggregate"),
+    ("text_factuality", "Text factuality", "Text Arena · factuality"),
+    ("search_factuality", "Search factuality", "Search Arena · factuality"),
+    ("agent_bash_reliability", "Agent reliability", "Agent Arena · bash reliability"),
+    ("agent_task_outcome_explicit", "Agent task outcome", "Agent Arena · explicit task outcome"),
+    ("agent_tool_efficiency", "Agent efficiency", "Agent Arena · tool efficiency"),
+    ("agent_tool_hallucination", "Agent tool accuracy", "Agent Arena · tool hallucination"),
+    ("agent_steerability", "Agent steerability", "Agent Arena · steerability"),
+    ("agent_praise_complaint", "Agent user feedback", "Agent Arena · praise / complaint"),
 ]
 
 
