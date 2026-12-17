@@ -33,10 +33,12 @@ function bindControls() {
     $("#z-axis-wrap").hidden = state.view !== "3d";
     $("#drag-hint").hidden = state.view !== "3d";
     drawCurrentChart();
+    renderDriverTable(state.analysis, state.analysis.labels);
   }));
   document.querySelectorAll(".axis-select").forEach((select) => select.addEventListener("change", () => {
     state.axisIndices = [Number($("#x-axis").value), Number($("#y-axis").value), Number($("#z-axis").value)];
     drawCurrentChart();
+    renderDriverTable(state.analysis, state.analysis.labels);
   }));
   const host = $("#chart-wrap");
   host.addEventListener("pointerdown", (event) => {
@@ -76,7 +78,7 @@ function render() {
   const analysis = pcaWithMissing(values, labels);
   state.analysis = analysis;
   const points = models.map((model, index) => ({ ...model, index, coordinates: analysis.scores[index], estimated: analysis.estimated[index] }));
-  orientFirstComponent(points, analysis.matrix.map((row) => mean(row.slice(0, fields.length))));
+  orientFirstComponent(points, analysis.matrix.map((row) => mean(row.slice(0, fields.length))), analysis);
   state.highlightIds = chooseSpotlight(points, analysis);
   state.points = points;
   configureAxes(analysis.scores[0].length);
@@ -98,6 +100,7 @@ function render() {
     ? "The second view adds log price per million tokens to the performance matrix. Inspect the axis loadings and actual provider prices: a component is a pattern, not a promise of value."
     : "The spotlight colors the newest models from major labs plus a few performance leaders. The rest stay faint for context. Choose any component through PC10; models with only one measured benchmark are excluded from the fit.";
   drawChart(points, labels, analysis);
+  renderDriverTable(analysis, labels);
   renderFamilies(points);
 }
 
@@ -122,15 +125,31 @@ function drawCurrentChart() {
   }
 }
 
+function renderDriverTable(analysis, labels) {
+  if (!analysis) return;
+  $("#driver-mode").textContent = state.mode === "value" ? "PERFORMANCE + COST LOADINGS" : "PERFORMANCE LOADINGS";
+  const plottedDimensions = state.view === "3d" ? state.axisIndices : state.axisIndices.slice(0, 2);
+  $("#pc-driver-rows").innerHTML = analysis.variance.map((variance, dimension) => {
+    const drivers = labels.map((label, index) => ({ label, loading: analysis.loadings[index][dimension] }))
+      .sort((a, b) => Math.abs(b.loading) - Math.abs(a.loading)).slice(0, 3);
+    const isPlotted = plottedDimensions.includes(dimension);
+    const cells = drivers.map(({ label, loading }) => `<td><span class="driver-chip ${loading >= 0 ? "positive" : "negative"}"><b>${loading >= 0 ? "+" : "−"}${Math.abs(loading).toFixed(2)}</b>${esc(label)}</span></td>`).join("");
+    return `<tr class="${isPlotted ? "plotted-component" : ""}"><th scope="row">PC${dimension + 1}${isPlotted ? " <span class=\"plotted-mark\">IN VIEW</span>" : ""}</th><td>${(variance * 100).toFixed(1)}%</td>${cells}</tr>`;
+  }).join("");
+}
+
 function finite(value) { return Number.isFinite(value) ? value : null; }
 function mean(values) { const items = values.filter(Number.isFinite); return items.length ? items.reduce((a, b) => a + b, 0) / items.length : 0; }
 function costMetric(model) {
   const rates = [model.price?.prompt, model.price?.completion].filter((x) => Number.isFinite(x) && x > 0);
   return rates.length ? -Math.log10(Math.sqrt(rates.reduce((a, b) => a * b, 1))) : null;
 }
-function orientFirstComponent(points, performance) {
+function orientFirstComponent(points, performance, analysis) {
   const association = points.reduce((sum, point, i) => sum + point.coordinates[0] * performance[i], 0);
-  if (association < 0) points.forEach((point) => { point.coordinates[0] *= -1; });
+  if (association < 0) {
+    points.forEach((point) => { point.coordinates[0] *= -1; });
+    analysis?.loadings.forEach((feature) => { feature[0] *= -1; });
+  }
 }
 
 function chooseSpotlight(points) {

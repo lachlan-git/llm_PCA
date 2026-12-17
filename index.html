@@ -55,6 +55,18 @@
         <div class="chart-footer"><span id="axis-note">Single-benchmark models are omitted to avoid misleading projections.</span><span class="chart-hint"><span class="legend-key"><i class="legend-dot focus-dot"></i>SPOTLIGHT</span><span class="legend-key"><i class="legend-dot context-dot"></i>CONTEXT</span><span class="select-hint">SELECT A DOT ↗</span></span></div>
       </section>
 
+      <section class="card driver-card" aria-labelledby="driver-title">
+          <div class="card-heading"><div><div class="section-kicker">WHAT SHAPES EACH AXIS</div><h2 id="driver-title">Principal component drivers</h2></div><span class="tiny-label" id="driver-mode">STANDARDIZED LOADINGS</span></div>
+        <div class="driver-table-wrap">
+          <table class="driver-table">
+            <caption class="sr-only">Variance explained and three largest benchmark loadings for each principal component</caption>
+            <thead><tr><th scope="col">Axis</th><th scope="col">Variance</th><th scope="col">Largest loading</th><th scope="col">2nd</th><th scope="col">3rd</th></tr></thead>
+            <tbody id="pc-driver-rows"></tbody>
+          </table>
+        </div>
+        <p class="driver-note">Largest absolute loadings are shown. The sign gives direction; PC2 and later axes may flip sign without changing the PCA.</p>
+      </section>
+
       <section class="below-grid">
         <article class="card family-card">
           <div class="card-heading"><div><div class="section-kicker">MODEL FAMILIES</div><h2>Who’s on the map</h2></div><span class="tiny-label">BY PROVIDER</span></div>
@@ -74,7 +86,7 @@
     </main>
 
     <dialog id="model-dialog" class="model-dialog"><form method="dialog"><button class="close-button" aria-label="Close details">×</button></form><div id="model-details"></div></dialog>
-    <dialog id="about-dialog" class="about-dialog"><form method="dialog"><button class="close-button" aria-label="Close">×</button></form><div class="section-kicker">HOW TO READ THIS</div><h2>Think of each dot as a model’s fingerprint.</h2><p>We standardize benchmark columns and use PCA to find the biggest patterns of variation. Nearby points have similar benchmark profiles. Pick any component from PC1 through PC10; in 3D, drag the plot to rotate it.</p><p>Models with fewer than two measured benchmark scores are left out before fitting PCA. Their single score cannot establish a useful multi-benchmark profile, and projecting them created the line-like artifacts.</p><p><strong>Spotlight</strong> colors up to 10 recent models from major labs and strong multi-benchmark leaders. Other eligible models stay visible in pale grey for context. Turn the spotlight off to color all of them.</p><p><strong>Performance + cost</strong> adds a lower-is-better log price feature. Missing scores use iterative low-rank estimates marked with <span class="estimate-key">≈</span>; they help place models but are not measurements.</p><a class="method-link" href="https://github.com/lachlan-git/llm_pca#method" target="_blank" rel="noreferrer">Full methodology <span>↗</span></a></dialog>
+    <dialog id="about-dialog" class="about-dialog"><form method="dialog"><button class="close-button" aria-label="Close">×</button></form><div class="section-kicker">HOW TO READ THIS</div><h2>Think of each dot as a model’s fingerprint.</h2><p>We standardize benchmark columns and use PCA to find the biggest patterns of variation. Nearby points have similar benchmark profiles. Pick any component from PC1 through PC10; in 3D, drag the plot to rotate it.</p><p>The drivers table below the map shows variance explained and the three strongest benchmark loadings for every component. Signs indicate direction along the component; later component signs can flip without changing the PCA.</p><p>Models with fewer than two measured benchmark scores are left out before fitting PCA. Their single score cannot establish a useful multi-benchmark profile, and projecting them created the line-like artifacts.</p><p><strong>Spotlight</strong> colors up to 10 recent models from major labs and strong multi-benchmark leaders. Other eligible models stay visible in pale grey for context. Turn the spotlight off to color all of them.</p><p><strong>Performance + cost</strong> adds a lower-is-better log price feature. Missing scores use iterative low-rank estimates marked with <span class="estimate-key">≈</span>; they help place models but are not measurements.</p><a class="method-link" href="https://github.com/lachlan-git/llm_pca#method" target="_blank" rel="noreferrer">Full methodology <span>↗</span></a></dialog>
     <script src="app.js" defer></script>
   </body>
 </html>
