@@ -68,17 +68,19 @@ function bindControls() {
 
 function render() {
   const { models: allModels, benchmarks, generatedAt } = state.data;
-  const benchmarkCount = benchmarks.length;
-  const models = allModels.filter((model) => benchmarks.reduce((count, benchmark) => count + (Number.isFinite(model.scores?.[benchmark.key]) ? 1 : 0), 0) >= MIN_MEASURED_BENCHMARKS);
+  const { kept: activeBenchmarks, dropped: duplicateBenchmarks } = uniqueBenchmarks(benchmarks, allModels);
+  const models = allModels.filter((model) => activeBenchmarks.reduce((count, benchmark) => count + (Number.isFinite(model.scores?.[benchmark.key]) ? 1 : 0), 0) >= MIN_MEASURED_BENCHMARKS);
   state.excludedInsufficientBenchmarks = allModels.length - models.length;
   state.visibleModels = models;
+  state.activeBenchmarks = activeBenchmarks;
+  state.duplicateBenchmarks = duplicateBenchmarks;
   if (models.length < 3) throw new Error(`Not enough models have at least ${MIN_MEASURED_BENCHMARKS} measured benchmarks for PCA.`);
   const mode = state.mode;
-  const fields = benchmarks.map((benchmark) => benchmark.key);
+  const fields = activeBenchmarks.map((benchmark) => benchmark.key);
   const includeCost = mode === "value";
   const values = models.map((model) => fields.map((field) => finite(model.scores?.[field])));
   if (includeCost) values.forEach((row, i) => row.push(costMetric(models[i])));
-  const labels = benchmarks.map((benchmark) => benchmark.label);
+  const labels = activeBenchmarks.map((benchmark) => benchmark.label);
   if (includeCost) labels.push("Price efficiency");
   const analysis = pcaWithMissing(values, labels);
   state.analysis = analysis;
@@ -92,13 +94,16 @@ function render() {
   const current = new Date(generatedAt || Date.now());
   $("#updated-label").textContent = `UPDATED ${current.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }).toUpperCase()}`;
   $("#model-count").textContent = `${models.length} models`;
-  $("#benchmark-count").textContent = `${benchmarks.length} series${includeCost ? " + cost" : ""}`;
+  $("#benchmark-count").textContent = `${activeBenchmarks.length} series${includeCost ? " + cost" : ""}`;
   $("#focus-count").textContent = state.focus ? `${state.highlightIds.size} selected` : "all colored";
   $("#mode-caption").textContent = includeCost ? "PERFORMANCE + COST" : "PERFORMANCE ONLY";
   $("#chart-title").textContent = includeCost ? "Performance meets price efficiency" : "The strongest models rise to the right";
-  $("#axis-note").textContent = includeCost
+  const duplicateNote = duplicateBenchmarks.length
+    ? ` ${duplicateBenchmarks.map(({ dropped, kept }) => `${dropped.label} duplicates ${kept.label}`).join("; ")} — excluded from PCA.`
+    : "";
+  $("#axis-note").textContent = (includeCost
     ? `Models with fewer than ${MIN_MEASURED_BENCHMARKS} measured benchmarks omitted (${state.excludedInsufficientBenchmarks}); missing prices are estimated for the map.`
-    : `Models with fewer than ${MIN_MEASURED_BENCHMARKS} measured benchmarks omitted (${state.excludedInsufficientBenchmarks}) before PCA; spotlight shows requested model families and leaders.`;
+    : `Models with fewer than ${MIN_MEASURED_BENCHMARKS} measured benchmarks omitted (${state.excludedInsufficientBenchmarks}) before PCA; spotlight shows requested model families and leaders.`) + duplicateNote;
   const estimates = analysis.estimated.reduce((count, row) => count + row.slice(0, fields.length).filter(Boolean).length, 0);
   $("#loading-note").hidden = estimates === 0;
   if (estimates) $("#loading-note").textContent = `${estimates} benchmark value${estimates === 1 ? "" : "s"} estimated via low-rank projection (≈).`;
@@ -109,6 +114,35 @@ function render() {
   drawChart(points, labels, analysis);
   renderDriverTable(analysis, labels);
   renderFamilies(points);
+}
+
+// Exclude exact affine copies on substantial measured overlap, even when one
+// board lists extra models. Sparse coincidental alignments are not enough.
+function uniqueBenchmarks(benchmarks, models) {
+  const kept = [], dropped = [];
+  for (const candidate of benchmarks) {
+    const duplicate = kept.find((benchmark) => {
+      const pairs = [];
+      let candidateCount = 0, benchmarkCount = 0;
+      for (const model of models) {
+        const x = model.scores?.[benchmark.key], y = model.scores?.[candidate.key];
+        if (Number.isFinite(x)) benchmarkCount++;
+        if (Number.isFinite(y)) candidateCount++;
+        if (Number.isFinite(x) && Number.isFinite(y)) pairs.push([x, y]);
+      }
+      if (pairs.length < 10 || pairs.length < 0.8 * Math.min(candidateCount, benchmarkCount)) return false;
+      const [x0, y0] = pairs[0];
+      const distinct = pairs.find(([x]) => Math.abs(x - x0) > 1e-8 * Math.max(1, Math.abs(x), Math.abs(x0)));
+      if (!distinct) return false;
+      const slope = (distinct[1] - y0) / (distinct[0] - x0);
+      if (!Number.isFinite(slope) || Math.abs(slope) < 1e-12) return false;
+      const intercept = y0 - slope * x0;
+      return pairs.every(([x, y]) => Math.abs(y - (slope * x + intercept)) <= 1e-9 * Math.max(1, Math.abs(y), Math.abs(slope * x + intercept)));
+    });
+    if (duplicate) dropped.push({ dropped: candidate, kept: duplicate });
+    else kept.push(candidate);
+  }
+  return { kept, dropped };
 }
 
 function configureAxes(componentCount) {
@@ -146,8 +180,8 @@ function renderDriverTable(analysis, labels) {
     const isPlotted = plottedDimensions.includes(dimension);
     const cells = drivers.map(({ label, loading }) => `<td><span class="driver-chip ${loading >= 0 ? "positive" : "negative"}"><b>${loading >= 0 ? "+" : "−"}${Math.abs(loading).toFixed(2)}</b>${esc(label)}</span></td>`).join("");
     const interpretation = interpretComponent(analysis, labels, dimension);
-    const positiveDirection = interpretation.positive.length ? interpretation.positive.join(" / ") : "no positive-loading features";
-    const negativeDirection = interpretation.negative.length ? interpretation.negative.join(" / ") : "no negative-loading features";
+    const positiveDirection = interpretation.positive.length ? interpretation.positive.join(" / ") : "no substantial positive loading";
+    const negativeDirection = interpretation.negative.length ? interpretation.negative.join(" / ") : "no substantial negative loading";
     const caution = interpretation.caution ? `<small class="direction-caution">${esc(interpretation.caution)}</small>` : "";
     rows.push(`<tr class="${isPlotted ? "plotted-component" : ""}"><th scope="row">PC${dimension + 1}${isPlotted ? " <span class=\"plotted-mark\">IN VIEW</span>" : ""}</th><td>${(variance * 100).toFixed(1)}%<small>${(cumulative * 100).toFixed(1)}% cumulative</small></td><td class="interpretation-cell"><strong>${esc(interpretation.title)}</strong><small><b class="direction-plus">+ Positive PC score:</b> ${esc(positiveDirection)}<br /><b class="direction-minus">− Negative PC score:</b> ${esc(negativeDirection)}</small><small class="practical-reading"><b>In practice:</b> ${esc(interpretation.practical)}</small>${caution}</td>${cells}</tr>`);
   }
@@ -165,8 +199,9 @@ function interpretComponent(analysis, labels, dimension) {
   const signCoherence = Math.max(positiveEnergy, negativeEnergy) / totalEnergy;
   const topThemes = new Set(ranked.slice(0, 6).map((feature) => feature.theme));
 
-  const positiveDrivers = features.filter((feature) => feature.loading > 0).sort((a, b) => b.loading - a.loading).slice(0, 2).map((feature) => feature.label);
-  const negativeDrivers = features.filter((feature) => feature.loading < 0).sort((a, b) => a.loading - b.loading).slice(0, 2).map((feature) => feature.label);
+  const meaningfulLoading = Math.max(0.08, Math.abs(ranked[0].loading) * 0.2);
+  const positiveDrivers = features.filter((feature) => feature.loading >= meaningfulLoading).sort((a, b) => b.loading - a.loading).slice(0, 2).map((feature) => feature.label);
+  const negativeDrivers = features.filter((feature) => feature.loading <= -meaningfulLoading).sort((a, b) => a.loading - b.loading).slice(0, 2).map((feature) => feature.label);
   let title, caution = "";
 
   const sideThemes = (sign) => {
@@ -204,11 +239,20 @@ function interpretComponent(analysis, labels, dimension) {
   const negativePractical = negativeSummary || [...new Set(negativeDrivers.map(featureTheme))].join(" / ") || "the negative-loading benchmarks";
   const priceIndex = labels.findIndex((label) => label.toLowerCase().includes("price"));
   const priceLoading = priceIndex >= 0 ? analysis.loadings[priceIndex][dimension] : 0;
+  const loadingFor = (text) => features.find((feature) => feature.label.includes(text))?.loading || 0;
+  const bash = loadingFor("bash reliability"), documents = loadingFor("Document Arena"), searchFactuality = loadingFor("Search Arena · factuality");
   let practical;
   if (dimension === 0 && signCoherence > 0.85 && topThemes.size >= 4 && priceLoading < 0) {
     practical = "Performance/price trade-off: positive side generally tracks stronger measured benchmarks; negative side leans toward better price efficiency. Compare actual prices and your task-specific scores.";
   } else if (dimension === 0 && signCoherence > 0.85 && topThemes.size >= 4) {
     practical = "Use as a broad benchmark-strength screen: more positive (rightward in the default view) generally means stronger across this benchmark mix. Check the task-specific scores before choosing.";
+  } else if (priceIndex < 0 && dimension === 1 && Math.abs(bash) > 0.3 && Math.abs(documents) > 0.2 && documents * bash < 0 && documents * searchFactuality > 0) {
+    title = documents > 0 ? "Grounded interpretation ↔ operational reliability" : "Operational reliability ↔ grounded interpretation";
+    practical = `${documents > 0 ? "+" : "−"} leans toward making sense of PDFs and giving more factually grounded search answers; ${bash > 0 ? "+" : "−"} leans toward reliable shell/tool use and agent task execution. A relative profile, not a direct test of retrieval or aesthetics.`;
+    caution = "Search factuality has limited measured coverage; inspect a model’s measured scores (without ≈) before relying on this read.";
+  } else if (priceIndex < 0 && dimension === 2 && bash > 0.3 && loadingFor("Vision Arena") > 0.2 && loadingFor("Search Arena · style-controlled") < 0) {
+    title = "Mixed tool / perception residual";
+    practical = "The positive side mixes tool-call reliability with vision/text scores; the negative side leans toward search, coding and user-feedback signals. This is not a single clean practical skill.";
   } else {
     practical = `A trade-off, not a universal rank: + favors ${positivePractical.toLowerCase()}; − favors ${negativePractical.toLowerCase()}. Use the side that matches your workload, then check task-specific scores.`;
   }
@@ -548,17 +592,20 @@ function renderFamilies(points) {
 
 function showModel(point) {
   state.selected = point.id;
-  const benchmarkRows = state.data.benchmarks.map((benchmark, index) => {
-    const estimate = point.estimated[index];
+  const benchmarkRows = state.data.benchmarks.map((benchmark) => {
+    const index = state.activeBenchmarks.findIndex((active) => active.key === benchmark.key);
+    const duplicate = state.duplicateBenchmarks.find(({ dropped }) => dropped.key === benchmark.key);
+    const estimate = index >= 0 && point.estimated[index];
     const measured = point.scores?.[benchmark.key];
     const score = Number.isFinite(measured)
       ? measured
-      : state.analysis.matrix[point.index][index] * state.analysis.scales[index] + state.analysis.means[index];
+      : index >= 0 ? state.analysis.matrix[point.index][index] * state.analysis.scales[index] + state.analysis.means[index] : null;
     const display = Number.isFinite(score) ? score.toFixed(1) : "—";
-    return `<div class="detail-row"><span>${esc(benchmark.label)}</span><span class="${estimate ? "estimated" : ""}">${estimate ? "≈ " : ""}${display}</span></div>`;
+    const label = duplicate ? `${benchmark.label} · excluded from PCA (copy of ${duplicate.kept.label})` : benchmark.label;
+    return `<div class="detail-row"><span>${esc(label)}</span><span class="${estimate ? "estimated" : ""}">${estimate ? "≈ " : ""}${display}</span></div>`;
   }).join("");
   const price = point.price;
-  const costIndex = state.data.benchmarks.length;
+  const costIndex = state.activeBenchmarks.length;
   const inferredRate = state.mode === "value" && point.estimated[costIndex]
     ? 10 ** -(state.analysis.matrix[point.index][costIndex] * state.analysis.scales[costIndex] + state.analysis.means[costIndex])
     : null;
@@ -566,7 +613,7 @@ function showModel(point) {
     ? `<div class="detail-row"><span>Input / output · $ per 1M tokens</span><span>$${fmt(price.prompt)} / $${fmt(price.completion)}</span></div>`
     : `<div class="detail-row"><span>Input / output · $ per 1M tokens</span><span class="estimated">${Number.isFinite(inferredRate) ? `≈$${fmt(inferredRate)} geometric mean` : "Not listed"}</span></div>`;
   const components = point.coordinates.slice(0, 10).map((score, i) => `<span class="component-pill">PC${i + 1} ${score.toFixed(2)}</span>`).join("");
-  $("#model-details").innerHTML = `<div class="detail-family">${esc(point.provider || "Unknown provider")}</div><h2>${esc(point.name)}</h2><div class="detail-sub">${esc(point.id)}${point.license ? ` · ${esc(point.license)}` : ""}</div><div class="component-score">${components}</div><div class="detail-table">${benchmarkRows}${priceInfo}</div><div class="price-note">≈ indicates an iterative low-rank estimate, not a measured benchmark. A geometric-mean price is only a projection when no provider price is listed. Listed rates may vary.</div>`;
+  $("#model-details").innerHTML = `<div class="detail-family">${esc(point.provider || "Unknown provider")}</div><h2>${esc(point.name)}</h2><div class="detail-sub">${esc(point.id)}${point.license ? ` · ${esc(point.license)}` : ""}</div><div class="component-score">${components}</div><div class="detail-table">${benchmarkRows}${priceInfo}</div><div class="price-note">≈ indicates an iterative low-rank estimate, not a measured benchmark. Duplicate scores remain visible above but are excluded from PCA. A geometric-mean price is only a projection when no provider price is listed. Listed rates may vary.</div>`;
   $("#model-dialog").showModal();
   drawCurrentChart();
 }
